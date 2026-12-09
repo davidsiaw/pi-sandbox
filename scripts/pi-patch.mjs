@@ -22,8 +22,8 @@
 //   its anchor appears -- pretty copy and minified copy alike.
 //
 // THE GUARD THAT MATTERS
-//   `requireBundle` (default true) asserts at least one patched file lives under
-//   `dist/bundle/`, i.e. the tree the `pi` bin actually loads. That is the check
+//   `requireBundle` (default true) asserts EVERY edit patched at least one file
+//   under `dist/bundle/`, i.e. the tree the `pi` bin actually loads. That is the check
 //   that fails the build if upstream reshuffles bundling again, instead of
 //   shipping a silently inert patch.
 //
@@ -133,6 +133,8 @@ for (const edit of spec.edits) {
   }
 
   let hits = 0;
+  let bundleHits = 0;
+  const bundlePrefix = path.join(dir, "dist", "bundle") + path.sep;
 
   for (const file of files) {
     let src = load(file);
@@ -141,6 +143,7 @@ for (const edit of spec.edits) {
       if (src.includes(variant.marker)) {
         // Already patched (previous run, or a cached layer).
         hits += 1;
+        if (file.startsWith(bundlePrefix)) bundleHits += 1;
         patchedFiles.add(file);
         continue;
       }
@@ -152,6 +155,7 @@ for (const edit of spec.edits) {
       dirty.add(file);
       patchedFiles.add(file);
       hits += count;
+      if (file.startsWith(bundlePrefix)) bundleHits += count;
     }
   }
 
@@ -161,16 +165,15 @@ for (const edit of spec.edits) {
         `Upstream changed the code this patch depends on; the patch script needs updating.`,
     );
   }
-}
 
-if (requireBundle) {
-  const bundlePrefix = path.join(dir, "dist", "bundle") + path.sep;
-  const inBundle = [...patchedFiles].filter((f) => f.startsWith(bundlePrefix));
-  if (inBundle.length === 0) {
+  // Per EDIT, not per patch: pi 1.7 kept one edit's anchor in the pretty tree
+  // but not the bundle, and a per-patch check passed because a sibling edit
+  // had matched the bundle -- shipping a half-applied, inert patch.
+  if (requireBundle && bundleHits === 0) {
     throw new Error(
-      `${name} patch: nothing under dist/bundle/ was patched. That is the tree the \`pi\` bin ` +
-        `loads, so the patch would be inert at runtime. Anchors likely differ in the ` +
-        `minified bundle -- add a minified variant.`,
+      `${name} patch: "${what}" matched nothing under dist/bundle/. That is the tree the ` +
+        `\`pi\` bin loads, so this edit would be inert at runtime. Anchors likely differ ` +
+        `in the minified bundle -- add a minified variant.`,
     );
   }
 }

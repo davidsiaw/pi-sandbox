@@ -25,6 +25,9 @@ PATCHER="${PATCHER:-$(dirname "$0")/pi-patch.mjs}"
 #   wrote it. See pi-patch.mjs for the full contract.
 
 # Resume command: print `pa --session <id>`, not `pi --session-dir ... --session <id>`.
+# pi <= 1.7 guarded --session-dir with usesDefaultSessionDir() (1.7 minified it
+# as `,x||` rather than `return x||`, hence no `return` in that anchor); pi 1.8
+# keys it on getCustomSessionDir(). All spellings are kept.
 node "$PATCHER" <<'SPEC'
 {
   "name": "resume-command",
@@ -53,9 +56,19 @@ node "$PATCHER" <<'SPEC'
           "marker": "PI_RESUME_COMMAND && !sessionManager.usesDefaultSessionDir"
         },
         {
-          "from": "return sessionManager.usesDefaultSessionDir()||args.push(\"--session-dir\"",
-          "to": "return process.env.PI_RESUME_COMMAND||sessionManager.usesDefaultSessionDir()||args.push(\"--session-dir\"",
+          "from": "sessionManager.usesDefaultSessionDir()||args.push(\"--session-dir\"",
+          "to": "process.env.PI_RESUME_COMMAND||sessionManager.usesDefaultSessionDir()||args.push(\"--session-dir\"",
           "marker": "PI_RESUME_COMMAND||sessionManager.usesDefaultSessionDir"
+        },
+        {
+          "from": "const customSessionDir = sessionManager.getCustomSessionDir();",
+          "to": "const customSessionDir = process.env.PI_RESUME_COMMAND ? undefined : sessionManager.getCustomSessionDir();",
+          "marker": "PI_RESUME_COMMAND ? undefined : sessionManager.getCustomSessionDir"
+        },
+        {
+          "from": "let customSessionDir=sessionManager.getCustomSessionDir();",
+          "to": "let customSessionDir=process.env.PI_RESUME_COMMAND?void 0:sessionManager.getCustomSessionDir();",
+          "marker": "PI_RESUME_COMMAND?void 0:sessionManager.getCustomSessionDir"
         }
       ]
     }

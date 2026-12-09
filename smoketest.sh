@@ -638,6 +638,9 @@ echo "$out" | grep -q BIN_PATCHED \
 # formatResumeCommand with a stub sessionManager. Catches an upstream refactor
 # that keeps the env-var text but stops using it.
 #
+# Since pi 1.7 formatResumeCommand only joins what getResumeArgs builds, so both
+# are extracted (getResumeArgs when present) and their helpers are stubbed.
+#
 # The regex lazily matches to the first `}`, which is only correct for MINIFIED
 # source (no braces inside the function body). That is fine because the walk
 # covers the bin's own directory -- the bundle -- and not the pretty tree. If
@@ -649,32 +652,48 @@ import path from "node:path";
 const root = "/usr/lib/node_modules/@earendil-works/pi-coding-agent";
 const bin = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).bin.pi;
 const dir = path.dirname(path.join(root, bin));
-let src;
+let src, argsSrc = "";
 const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
   const f = path.join(d, e.name);
   if (e.isDirectory()) walk(f);
   else if (e.name.endsWith(".js")) {
     const t = fs.readFileSync(f, "utf8");
     const m = t.match(/function formatResumeCommand\(sessionManager\)\{[\s\S]*?\n?\}/);
-    if (m) src = m[0];
+    if (m) {
+      src = m[0];
+      const a = t.match(/function getResumeArgs\(sessionManager\)\{[\s\S]*?\n?\}/);
+      if (a) argsSrc = a[0];
+    }
   } } };
 walk(dir);
 if (!src) { process.stdout.write("NO_FN"); process.exit(0); }
-// The body references the bundles fs alias, APP_NAME and quoteIfNeeded; supply them.
-// esbuild renumbers these per release (fs8 in 0.87, fs5 in 1.0), so read the
-// names off the extracted source instead of hardcoding them.
-const ident = (re, dflt) => (src.match(re) || [, dflt])[1];
-const fsName = ident(/\b(fs\d*)\.existsSync\(/, "fs");
-const appName = ident(/\b(APP_NAME\d*)\b/, "APP_NAME");
-const quoteName = ident(/\b(quoteIfNeeded\d*)\(/, "quoteIfNeeded");
-const make = new Function(fsName, appName, quoteName, src + "; return formatResumeCommand;");
-const fn = make({ existsSync: () => true }, "pi", (s) => s);
+if (/\bgetResumeArgs\(/.test(src) && !argsSrc) { process.stdout.write("NO_GETRESUMEARGS"); process.exit(0); }
+const all = argsSrc + "\n" + src;
+// The bodies reference bundle-local aliases (fs, path, APP_NAME, quoteIfNeeded,
+// agent-dir and path helpers); supply them. esbuild renumbers these per release
+// (fs8 in 0.87, fs5 in 1.0), so read the names off the extracted source instead
+// of hardcoding them.
+const ident = (re, dflt) => (all.match(re) || [, dflt])[1];
+const names = [
+  ident(/\b(fs\d*)\.existsSync\(/, "fs"),
+  ident(/\b(path\d*)\.dirname\(/, "path"),
+  ident(/\b(APP_NAME\d*)\b/, "APP_NAME"),
+  ident(/\b(quoteIfNeeded\d*)\(/, "quoteIfNeeded"),
+  ident(/\b(usesDefaultAgentDir\d*)\(/, "usesDefaultAgentDir"),
+  ident(/\b(getAgentDir\d*)\(/, "getAgentDir"),
+  ident(/\b(resolvePath\d*)\(/, "resolvePath"),
+  ident(/\b(pathsEqual\d*)\(/, "pathsEqual"),
+];
+const make = new Function(...names, all + "; return formatResumeCommand;");
+const fn = make({ existsSync: () => true }, path, "pi", (s) => s,
+  () => true, () => "/home/agent/.pi/agent", (s) => s, (a, b) => a === b);
 const sm = {
   isPersisted: () => true,
   getSessionFile: () => "/x/.pi-sessions/s.jsonl",
   getSessionDir: () => "/x/.pi-sessions",
   getSessionId: () => "abcd",
   usesDefaultSessionDir: () => false,
+  getCustomSessionDir: () => "/x/.pi-sessions",
 };
 const tty = process.stdout.isTTY;
 Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
