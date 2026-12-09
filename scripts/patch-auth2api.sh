@@ -8,6 +8,8 @@ set -euo pipefail
 #      ("Third-party apps now draw from your extra usage").
 #   2. accounts/manager.ts -- survive a refresh token that another pa container
 #      rotated away. See the comments in the second patch block.
+#   3. utils/http.ts -- on upstream 401 ("OAuth access token has been revoked"),
+#      adopt the token another container rotated onto disk before refreshing.
 #
 # Written with node, not python3. Nothing here is python-specific -- it is a
 # string replace with a regex fallback -- and the image has no Python of its own:
@@ -214,6 +216,111 @@ patch(
   ),
 );
 
+// 4. Helper for the utils/http.ts patch below: has the in-memory token for
+//    this account changed since a request was sent with `accessToken`?
+patch(
+  "hasNewerAccessToken",
+  '  refreshAccount(email: string): Promise<boolean> {',
+  L(
+    '  // pa: used by proxyWithRetry on 401 to tell whether reload() adopted a',
+    '  // token another pa container rotated onto the shared auth dir.',
+    '  hasNewerAccessToken(email: string, accessToken: string): boolean {',
+    '    const acct = this.accounts.get(email);',
+    '    return !!acct && acct.token.accessToken !== accessToken;',
+    '  }',
+    '',
+    '  refreshAccount(email: string): Promise<boolean> {',
+  ),
+);
+
 fs.writeFileSync(path, src);
 console.log("patched accounts/manager.ts");
+PATCH
+
+# ---------------------------------------------------------------------------
+# utils/http.ts
+#
+# THE BUG (observed): a request fails with
+#   401 {"type":"error","error":{"type":"authentication_error",
+#        "message":"OAuth access token has been revoked."}}
+# and restarting pa fixes it without logging in again.
+#
+# WHY: same shared-token race as the manager.ts patch, one step further. When
+# another pa container refreshes, Anthropic revokes the OLD ACCESS token too,
+# not just the old refresh token. This container's in-memory access token is
+# now dead. Upstream's 401 handler only knows one remedy -- refresh -- and that
+# presents the equally dead refresh token (400 invalid_grant), so the 401 goes
+# straight back to pi. The fresh token is sitting on disk the whole time; a
+# restart works only because a new process reads it.
+#
+# THE FIX: on 401, reload() from the shared auth dir first and retry if it
+# adopted a different access token (no refresh burned). Only if disk has
+# nothing newer, refresh as before; if THAT fails, reload once more, since the
+# winning container may have finished writing in the meantime. Each step runs
+# at most once per account per request, so a genuinely revoked credential
+# still surfaces as a 401 after one extra upstream call at most.
+
+HTTP="$1/src/utils/http.ts"
+[ -f "$HTTP" ] || { echo "utils/http.ts not found" >&2; exit 1; }
+
+node - "$HTTP" <<'PATCH'
+const fs = require("fs");
+
+const path = process.argv[2];
+let src = fs.readFileSync(path, "utf8");
+const L = (...lines) => lines.join("\n");
+
+const needle = L(
+  '        if (!refreshedAccounts.has(account.token.email)) {',
+  '          refreshedAccounts.add(account.token.email);',
+  '          const refreshed = await manager.refreshAccount(account.token.email);',
+  '          if (refreshed) {',
+  '            attempt--;',
+  '            continue;',
+  '          }',
+  '        }',
+);
+const replacement = L(
+  '        // pa: first adopt a token another pa container rotated onto the',
+  '        // shared auth dir (its refresh revoked our access token). See',
+  '        // scripts/patch-auth2api.sh.',
+  '        const email = account.token.email;',
+  '        const usedAccessToken = account.token.accessToken;',
+  '        if (!reloadedAccounts.has(email)) {',
+  '          reloadedAccounts.add(email);',
+  '          await manager.reload();',
+  '          if (manager.hasNewerAccessToken(email, usedAccessToken)) {',
+  '            console.log(`${tag} 401: adopted rotated token from disk for ${email}, retrying`);',
+  '            attempt--;',
+  '            continue;',
+  '          }',
+  '        }',
+  '        if (!refreshedAccounts.has(email)) {',
+  '          refreshedAccounts.add(email);',
+  '          const refreshed = await manager.refreshAccount(email);',
+  '          if (refreshed) {',
+  '            attempt--;',
+  '            continue;',
+  '          }',
+  '          // pa: refresh lost the race -- the winner may have written by now.',
+  '          await manager.reload();',
+  '          if (manager.hasNewerAccessToken(email, usedAccessToken)) {',
+  '            console.log(`${tag} 401: adopted rotated token from disk for ${email} after failed refresh, retrying`);',
+  '            attempt--;',
+  '            continue;',
+  '          }',
+  '        }',
+);
+const declNeedle = '  const refreshedAccounts = new Set<string>();';
+
+if (!src.includes(needle) || !src.includes(declNeedle)) {
+  console.error('utils/http.ts: could not find 401 refresh block');
+  process.exit(1);
+}
+src = src
+  .replace(declNeedle, () => declNeedle + '\n  const reloadedAccounts = new Set<string>(); // pa')
+  .replace(needle, () => replacement);
+
+fs.writeFileSync(path, src);
+console.log("patched utils/http.ts");
 PATCH

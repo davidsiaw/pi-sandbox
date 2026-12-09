@@ -33,7 +33,7 @@ auth2api.
 |------|------|
 | `pa-extensions/pa-anthropic-oauth/index.ts` | OAuth flow, model catalog, usage status bar |
 | `scripts/start-auth2api.sh` | Watcher: waits for tokens, launches auth2api |
-| `scripts/patch-auth2api.sh` | Build-time patches: cloaking + shared-token refresh |
+| `scripts/patch-auth2api.sh` | Build-time patches: cloaking + shared-token refresh + 401 recovery |
 | `scripts/seed-auth.sh` | Rebuilds the `anthropic-oauth` entry in the ephemeral `auth.json` from `claude-*.json` |
 | `Dockerfile` | Clones + patches + builds auth2api, bakes watcher |
 
@@ -115,6 +115,51 @@ independent halves:
 
 Not done: a cross-container refresh lock. With (1) the collision window is
 ~1s per 4h rotation, and with (2) the loser costs nothing.
+
+### `401 OAuth access token has been revoked`
+
+Same race, one step further: when another container refreshes, Anthropic
+revokes the old **access** token as well, so this container's in-memory
+token dies before its 60s `reload()` notices. Upstream's 401 handler only
+retries via refresh, which presents the equally dead refresh token
+(`invalid_grant`), so the 401 reached pi. Restarting worked because a fresh
+process reads the winner's token from disk.
+
+Patch 3 in `scripts/patch-auth2api.sh` (`utils/http.ts`): on 401, `reload()`
+first and retry if disk had a different access token; else refresh as
+before; if that fails, `reload()` once more and retry. Each step runs at most
+once per request, so a truly revoked login still surfaces as 401. Recovery
+logs `401: adopted rotated token from disk for <email>, retrying` in
+`auth2api.log`.
+
+### Unfixed suspect: a hung refresh wedges everything
+
+Guess, not observed. Look here first if "restart fixes it" comes back.
+
+`refreshTokens()` in `src/auth/oauth.ts` calls `fetch(TOKEN_URL, …)` with
+**no timeout or AbortSignal**. If that request ever hangs (no response, no
+error):
+
+- `acct.refreshPromise` never settles.
+- `refreshAll()` never reaches its `finally`, so `this.refreshing` stays
+  `true`, and every later 60s tick returns at once. The disk reconcile from
+  patch 1 stops running for good.
+- `performReload()` awaits all in-flight `refreshPromise`s before reading
+  disk, so a direct `reload()` hangs as well. That includes the one patch 3
+  runs on a 401, so the request hangs too, instead of failing.
+- `refreshAccount()` hands later callers the same stuck promise.
+
+Only a new process clears it. What to look for in `auth2api.log`: a
+`refreshing token for <email>…` line that is never followed by `token
+refreshed` or `token refresh failed`, with no `reload:` lines after it.
+
+Likely fix (another patch in `scripts/patch-auth2api.sh`): pass
+`signal: AbortSignal.timeout(30_000)` to that `fetch`. The abort makes
+`refreshTokens` throw a `TimeoutError` (not a `RefreshTokenExhaustedError`),
+which goes down the existing failure path (`refreshTokensWithRetry` retries,
+then patch 2 handles it). Write a failing test first: stub `globalThis.fetch`
+with a promise that never resolves, then check that `refreshTokens()`
+rejects instead of hanging.
 
 ## Model list
 
