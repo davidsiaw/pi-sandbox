@@ -53,7 +53,7 @@ import {
 	truncateHead,
 	writeCache,
 } from "../_shared/cache.ts";
-import { cloakAvailable, cloakDumpDom, cloakFetchLive, titleOf } from "../_shared/cloak.ts";
+import { cloakAvailable, cloakDumpDom, cloakFetchLive, cloakFirst, titleOf } from "../_shared/cloak.ts";
 import { htmlToMarkdown, htmlToText } from "../_shared/html-to-markdown.ts";
 import { domToMarkdown } from "./markdown.ts";
 import {
@@ -104,12 +104,16 @@ interface FetchResult {
 	finalUrl: string;
 	attempts: number;
 	blocked: boolean;
+	/** The page still showed a challenge interstitial when yousoro gave up. */
+	challenge?: boolean;
 	text: string;
 	/** The serialised DOM, always captured so the raw markup can be cached. */
 	html: string;
 	extracted?: ExtractedItem[];
 	/** Which fetcher produced the content that is being returned. */
 	engine: "yousoro" | "cloakbrowser" | "cloakbrowser-live";
+	/** Why the live tier was the one that answered (for the Engine line). */
+	liveWhy?: string;
 	/** Set when escalation was attempted but could not be used. */
 	escalationNote?: string;
 }
@@ -202,6 +206,7 @@ async function yousoroFetch(
 
 		let status: number | null = null;
 		let blocked = false;
+		let challenge = false;
 		let attempt = 0;
 
 		for (attempt = 1; attempt <= opts.maxAttempts; attempt++) {
@@ -232,7 +237,7 @@ async function yousoroFetch(
 			// clear before deciding it's blocked. If it clears, the initial 403 was
 			// just the challenge gate, so treat the outcome as 200.
 			if (looksChallenge(title, vtext)) {
-				vtext = await waitOutChallenge(page, opts.challengeWaitMs, onProgress);
+				vtext = await waitOutChallenge(page, opts.challengeWaitMs, onProgress, 8000);
 				title = await page.title();
 				status = looksChallenge(title, vtext) ? status : 200;
 				// A Turnstile widget still up after the wait (and its clicks) is a
@@ -243,7 +248,8 @@ async function yousoroFetch(
 					page.frames().some((f: { url(): string }) => f.url().includes("challenges.cloudflare.com"));
 			}
 
-			blocked = looksBlocked(status, vtext) || looksChallenge(title, vtext);
+			challenge = looksChallenge(title, vtext);
+			blocked = looksBlocked(status, vtext) || challenge;
 
 			if (!blocked) break;
 
@@ -297,6 +303,7 @@ async function yousoroFetch(
 			// blocked, which reported "Attempts: 5" for a maxAttempts=4 fetch.
 			attempts: Math.min(attempt, opts.maxAttempts),
 			blocked,
+			challenge,
 			text,
 			html,
 			extracted,
@@ -436,7 +443,7 @@ export default function paYousoroBrowseExtension(pi: ExtensionAPI) {
 		// the web-search skill, loaded on demand instead of riding in every system
 		// prompt. See the WHERE THE USAGE DOCS LIVE note in the header.
 		promptGuidelines: [
-			"Use yousoro_browse for anything web: fetching a URL, reading a page, searching, verifying a fact. Never curl/wget/fetch/ad-hoc Playwright -- this is a datacenter IP and those get blocked (403/429/503).",
+			"Use yousoro_browse for anything web: fetching a URL, reading a page, searching, verifying a fact. Never curl/wget/fetch/ad-hoc Playwright -- plain HTTP clients and bare headless browsers get fingerprinted and blocked (403/429/503).",
 			"READ THE 'web-search' SKILL FIRST for any search or multi-page research. It covers which engines work from here, link harvesting, bounded BFS, the /tmp cache files, and what to do when a page is still blocked.",
 		],
 		parameters: PARAMS,
@@ -477,9 +484,68 @@ export default function paYousoroBrowseExtension(pi: ExtensionAPI) {
 			const onProgress = (msg: string) =>
 				onUpdate?.({ content: [{ type: "text", text: msg }] });
 
-			let result: FetchResult;
+			// Escalate with the URL that was REQUESTED, not result.finalUrl: a block
+			// is often a redirect (Google's /sorry/index?continue=...), so finalUrl is
+			// the refusal page itself and fetching it again just fetches the refusal.
+			const requestedUrl = url.toString();
+			const cloakTried = escalate && cloakAvailable();
+
+			// The live CloakBrowser tier, shared by the cloak-first path and tier 3.
+			// Scroll happens here too, so a cloak-first host still honours `scroll`.
+			let liveTried = false;
+			const runLive = () => {
+				liveTried = true;
+				return cloakFetchLive(
+					chromium,
+					{ url: requestedUrl, challengeWaitMs: params.challenge_wait_ms ?? 25000 },
+					onProgress,
+					async (page) => {
+						for (let i = 0; i < (params.scroll ?? 0); i++) {
+							if (signal?.aborted) throw new Error("aborted");
+							await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+							await page.waitForTimeout(params.scroll_wait_ms ?? 1500);
+						}
+						return {
+							...(await renderPage(page, format)),
+							extracted: params.extract
+								? await extractFrom(page, params.extract, params.extract_attr)
+								: undefined,
+						};
+					},
+				);
+			};
+
+			// CLOAK-FIRST. Hosts that are known to beat yousoro (a static list, or a
+			// cookie jar left by an earlier live fetch -- see cloakFirst) go to the live
+			// tier straight away instead of paying yousoro's challenge wait and the
+			// --dump-dom first. If it is blocked anyway, the normal pipeline still runs.
+			let result: FetchResult | undefined;
+			if (cloakTried && cloakFirst(requestedUrl)) {
+				onProgress("Host is known to block yousoro; going straight to live CloakBrowser...");
+				try {
+					const live = await runLive();
+					if (!live.blocked) {
+						result = {
+							...live.read,
+							status: live.status,
+							title: live.title,
+							finalUrl: live.finalUrl,
+							attempts: 1,
+							blocked: false,
+							engine: "cloakbrowser-live",
+							liveWhy: "host known to block yousoro, so CloakBrowser went first",
+						};
+					} else {
+						onProgress("Live CloakBrowser was blocked; falling back to yousoro...");
+					}
+				} catch (err) {
+					if (signal?.aborted) throw err;
+					onProgress(`Live CloakBrowser failed (${err instanceof Error ? err.message : String(err)}); falling back to yousoro...`);
+				}
+			}
+
 			try {
-				result = await yousoroFetch(
+				result ??= await yousoroFetch(
 					chromium,
 					{
 						url: url.toString(),
@@ -516,11 +582,6 @@ export default function paYousoroBrowseExtension(pi: ExtensionAPI) {
 			// this and defeats what Playwright-with-patches cannot (reCAPTCHA v3,
 			// behaviour scoring). So retry here rather than hoping the model does.
 			// Only on a real block, so a normal fetch never pays for it.
-			// Escalate with the URL that was REQUESTED, not result.finalUrl: a block
-			// is often a redirect (Google's /sorry/index?continue=...), so finalUrl is
-			// the refusal page itself and fetching it again just fetches the refusal.
-			const requestedUrl = url.toString();
-			const cloakTried = escalate && cloakAvailable();
 			if (result.blocked && escalate) {
 				if (!cloakTried) {
 					result.escalationNote =
@@ -529,44 +590,35 @@ export default function paYousoroBrowseExtension(pi: ExtensionAPI) {
 				} else {
 					onProgress("Blocked — escalating to CloakBrowser (stealth Chromium)...");
 					try {
-						const html = await cloakDumpDom({
-							url: requestedUrl,
-							humanize: params.humanize ?? true,
-							timeoutMs: 45000,
-						});
-						// No live page here, so render from the string and re-run the same
-						// visible-text detection to see whether cloak got further.
-						const readable = htmlToText(html);
-						const dumpChallenge = looksChallenge(titleOf(html), readable);
-						const stillBlocked = dumpChallenge || looksBlocked(null, readable);
-						if (stillBlocked && dumpChallenge) {
-							// TIER 3. --dump-dom can only ever capture a challenge page (it
-							// snapshots at first load), so drive the same binary live, wait
-							// the challenge out and click Turnstile. See cloakFetchLive. Only
-							// for CHALLENGES: a hard block cannot be waited or clicked out of.
-							onProgress(
-								"CloakBrowser --dump-dom got a challenge page; retrying live (wait + Turnstile click)...",
-							);
-							const live = await cloakFetchLive(
-								chromium,
-								{
-									url: requestedUrl,
-									challengeWaitMs: params.challenge_wait_ms ?? 25000,
-								},
-								onProgress,
-								async (page) => ({
-									...(await renderPage(page, format)),
-									extracted: params.extract
-										? await extractFrom(page, params.extract, params.extract_attr)
-										: undefined,
-								}),
-							);
+						// A challenge yousoro could not clear goes straight to tier 3: --dump-dom
+						// snapshots the first load, which IS the challenge page, so it can only
+						// ever capture the interstitial (danbooru: 9s to dump "Just a moment...").
+						let html: string | undefined;
+						let readable = "";
+						let dumpChallenge = result.challenge === true;
+						if (!dumpChallenge) {
+							html = await cloakDumpDom({
+								url: requestedUrl,
+								humanize: params.humanize ?? true,
+								timeoutMs: 45000,
+							});
+							// No live page here, so render from the string and re-run the same
+							// visible-text detection to see whether cloak got further.
+							readable = htmlToText(html);
+							dumpChallenge = looksChallenge(titleOf(html), readable);
+						}
+						const stillBlocked = html === undefined || dumpChallenge || looksBlocked(null, readable);
+						if (stillBlocked && dumpChallenge && !liveTried) {
+							// TIER 3. Drive the same binary live, wait the challenge out and
+							// click Turnstile. See cloakFetchLive. Only for CHALLENGES: a hard
+							// block cannot be waited or clicked out of.
+							onProgress("Challenge page; retrying with live CloakBrowser (wait + Turnstile click)...");
+							const live = await runLive();
 							if (live.blocked) {
 								result.escalationNote =
-									"CloakBrowser was tried automatically, both as a DOM dump and live " +
-									"(waiting out the challenge and clicking Turnstile), and was ALSO " +
-									"blocked, so this site cannot be read from this sandbox. Find another " +
-									"source rather than retrying either tool.";
+									"CloakBrowser was tried automatically, live (waiting out the challenge " +
+									"and clicking Turnstile), and was ALSO blocked, so this site cannot be " +
+									"read from this sandbox. Find another source rather than retrying either tool.";
 							} else {
 								result.text = live.read.text;
 								result.html = live.read.html;
@@ -576,13 +628,14 @@ export default function paYousoroBrowseExtension(pi: ExtensionAPI) {
 								result.status = live.status;
 								result.blocked = false;
 								result.engine = "cloakbrowser-live";
+								result.liveWhy = "yousoro hit a challenge; escalated automatically, challenge cleared live";
 							}
 						} else if (stillBlocked) {
 							result.escalationNote =
 								"CloakBrowser was tried automatically and was ALSO blocked, so this " +
 								"site cannot be read from this sandbox. Find another source rather " +
 								"than retrying either tool.";
-						} else {
+						} else if (html !== undefined) {
 							result.text =
 								format === "html"
 									? html
@@ -625,8 +678,7 @@ export default function paYousoroBrowseExtension(pi: ExtensionAPI) {
 				result.engine === "cloakbrowser"
 					? "cloakbrowser (yousoro was blocked; escalated automatically)"
 					: result.engine === "cloakbrowser-live"
-						? "cloakbrowser-live (yousoro and the CloakBrowser DOM dump were blocked; " +
-							"escalated automatically, challenge cleared live)"
+						? `cloakbrowser-live (${result.liveWhy})`
 						: "yousoro";
 			const header =
 				`URL: ${result.finalUrl}\n` +

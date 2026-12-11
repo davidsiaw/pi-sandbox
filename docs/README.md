@@ -59,6 +59,9 @@ picon/
 │   └── APPEND_SYSTEM.base.md   # env facts injected into pi's system prompt
 ├── pa-skills/                 # skills baked into the image (subdir per skill)
 │   └── <name>/SKILL.md
+├── pa-spice-fallback/         # used only when no spice server is up: stub
+│   ├── bin/                   # heighliner/kaiser that say so, and a short
+│   └── skills/heighliner/     # heighliner skill (see usage.md)
 ├── pa-extensions/             # extensions baked into the image (subdir per ext)
 │   ├── _shared/               # helpers shared by extensions; NOT an extension
 │   │                          # itself (no index.ts, so the pa launcher skips it)

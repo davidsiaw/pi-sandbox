@@ -24,7 +24,7 @@
   及 mise 之窖。汝所著技與延，皆歸主機。
 - **上網之則（首要，省汝大時）**：凡取網頁、搜網、讀 URL、驗網上一事——
   **恆用 `yousoro_browse` 具**，勿以 `curl`／`wget`／`fetch`／臨時 Playwright 試之：
-  匣之 IP 乃機房之 IP，諸站復以行為指紋識破裸 headless，故必敗而空耗數試。
+  諸站以指紋與行為識破裸 HTTP 之具及裸 headless，故必敗而空耗數試。
   **凡搜網、凡跨頁之研，先讀 `web-search` 技。**
   Chromium 若自啟，須 `args: ['--no-sandbox']`。
 - **截圖之則**：欲**觀頁之貌**（非讀其文）——驗 UI、察版式、覷 `localhost` 之服——用 `screenshot_url`。
@@ -58,7 +58,8 @@
   初 `up` 而敗者，多需用戶之憑（私 gem、registry、1Password）：勿繞之，請用戶於主機行 `heighliner up -av` 一次，
   既成則用其 session，勿再自 `up`。
   既起，以 `heighliner login …` 行 `rspec`、`rubocop` 以驗其境；`heighliner root` 唯不得已乃用。
-  `heighliner` 不在 PATH 者，乃 spice 未起：告用戶於主機行 `sp up` 而重啟 pa，勿自尋 docker。
+  `heighliner` 自言 spice 未起（或不在 PATH）者，乃 spice 未起：告用戶於主機行 `sp up` 而重啟 pa，
+  勿自尋 docker，勿裝其棧於匣以代之。
 - 欲知今夕何夕，速行 `date` 一觀，勿臆。
 
 ## 匣之文書 · pa

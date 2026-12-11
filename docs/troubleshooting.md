@@ -187,6 +187,13 @@ a `sudo` rewrite of `/etc/resolv.conf` in the entrypoint. If you are carrying a
 local `~/crun.d/pa` from back then, that flag alone will break **all** DNS in the
 container — remove it.
 
+## `heighliner: not available in this sandbox: no spice server was running`
+
+The project uses heighliner, and no spice server was running when `pa` started,
+so `pa` installed the stub instead of the spice client (see
+[usage.md](usage.md#heighliner-without-spice)). Run `sp up` on the host, check
+`sp status`, then restart `pa`. A running `pa` does not pick spice up later.
+
 ## Agent can't reach a model / auth errors
 
 `pa` stages `~/.pi/agent/auth.json` read-only at `/opt/pa/auth.host.json` and the

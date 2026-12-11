@@ -439,7 +439,7 @@ export const BLOCK_MARKERS = [
 	"client challenge",
 	"please solve the challenge",
 	"enter the characters seen in the image",
-	// Google's /sorry/ interstitial. It is the block a datacenter IP hits most
+	// Google's /sorry/ interstitial. It is the block this sandbox hits most
 	// often, and it was the one shape that slipped through every check: it is
 	// served as HTTP **200**, its title is the requested URL rather than anything
 	// challenge-like, and it says "not a robot" -- which does not contain any of
@@ -578,6 +578,11 @@ export async function waitOutChallenge(
 	page: any,
 	timeoutMs: number,
 	onProgress: (msg: string) => void,
+	// Stop this long after a Turnstile click that did not clear. For an engine
+	// whose fingerprint loses the check (yousoro's), the rest of timeoutMs is
+	// dead time: danbooru measured 20s of waiting after a click that never took.
+	// Unset = wait the whole timeout (CloakBrowser, whose clicks do clear).
+	giveUpAfterClickMs?: number,
 ): Promise<string> {
 	const deadline = Date.now() + timeoutMs;
 	let text = await visibleText(page);
@@ -589,6 +594,10 @@ export async function waitOutChallenge(
 	let clicks = 0;
 	let lastClickAt = 0;
 	while (looksChallenge(title, text) && Date.now() < deadline) {
+		if (giveUpAfterClickMs && clicks > 0 && Date.now() - lastClickAt > giveUpAfterClickMs) {
+			onProgress("Turnstile did not clear after the click; giving up on this engine.");
+			break;
+		}
 		onProgress(`Cloudflare challenge detected; waiting for it to clear (${waited}ms)...`);
 		if (clicks < 2 && Date.now() - lastClickAt > 8000 && (await clickTurnstile(page))) {
 			clicks++;

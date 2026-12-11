@@ -15,7 +15,9 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
 	type Chromium,
 	looksBlocked,
@@ -140,6 +142,68 @@ export function titleOf(html: string): string {
 // cheap --dump-dom came back as a CHALLENGE. A hard block (Google /sorry/, an
 // image CAPTCHA) cannot be waited or clicked out of and does not reach here.
 
+// ---------------------------------------------------------------------------
+// Cookie jar + routing memory for the live tier
+// ---------------------------------------------------------------------------
+//
+// WHY A JAR
+// Every live fetch used to start from an empty profile, so a Turnstile that was
+// solved a minute ago had to be solved again. Measured on danbooru.donmai.us:
+// clearing the challenge costs 4-13s; replaying the stored cf_clearance cookie
+// in a fresh CloakBrowser loads the real page first try in ~2s (3/3, with and
+// without a fixed --fingerprint seed). The cookie is valid for a year.
+//
+// One JSON storageState per HOSTNAME, under tmpdir(): it lives as long as the
+// sandbox, which is the right lifetime. Saved only after a fetch that got
+// through; deleted after one that was blocked, so a tainted jar (Google's
+// _GRECAPTCHA after a /sorry/) is not replayed into the next attempt.
+//
+// WHY ROUTING MEMORY
+// The jar existing means "this host needed the live tier before". Such hosts
+// go to it FIRST, skipping yousoro's challenge wait and the --dump-dom, which
+// was ~30s of the 40s a danbooru fetch used to take. CLOAK_FIRST_HOSTS seeds it
+// for hosts measured to always need it:
+//   - danbooru (*.donmai.us): Turnstile on every first visit; yousoro's engine
+//     never passes it, --dump-dom can only capture it.
+//   - Google: Playwright's Chromium got /sorry/ 4/4 (headless and headed);
+//     CloakBrowser got real results on some tries from the same IP. It is still
+//     an IP-rate lottery, but only one engine holds tickets.
+
+export const CLOAK_JAR_DIR = join(tmpdir(), "pa-cloak-jar");
+
+const CLOAK_FIRST_HOSTS = [/(^|\.)donmai\.us$/, /^(www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?$/];
+
+export function cloakJarPath(url: string): string {
+	return join(CLOAK_JAR_DIR, `${new URL(url).hostname}.json`);
+}
+
+/** True when `url`'s host should go straight to the live CloakBrowser tier. */
+export function cloakFirst(url: string): boolean {
+	const host = new URL(url).hostname;
+	return CLOAK_FIRST_HOSTS.some((re) => re.test(host)) || existsSync(cloakJarPath(url));
+}
+
+function loadJar(path: string): object | undefined {
+	try {
+		return JSON.parse(readFileSync(path, "utf8"));
+	} catch {
+		return undefined; // missing or corrupt: start clean
+	}
+}
+
+// Atomic (write + rename) so two concurrent fetches of one host cannot leave a
+// half-written file for the next one to choke on.
+function saveJar(path: string, state: object): void {
+	try {
+		mkdirSync(CLOAK_JAR_DIR, { recursive: true });
+		const tmp = `${path}.${process.pid}.${Date.now()}.tmp`;
+		writeFileSync(tmp, JSON.stringify(state));
+		renameSync(tmp, path);
+	} catch {
+		// Best-effort: a jar that cannot be written costs speed, not correctness.
+	}
+}
+
 export interface CloakLiveOptions {
 	url: string;
 	fingerprint?: string;
@@ -177,7 +241,10 @@ export async function cloakFetchLive<T>(
 		ignoreDefaultArgs: ["--enable-automation"],
 	});
 	try {
-		const page = await browser.newPage();
+		const jar = cloakJarPath(opts.url);
+		const storageState = loadJar(jar);
+		const context = await browser.newContext(storageState ? { storageState } : {});
+		const page = await context.newPage();
 		const resp = await page.goto(opts.url, {
 			waitUntil: "domcontentloaded",
 			timeout: opts.timeoutMs ?? 30000,
@@ -200,6 +267,8 @@ export async function cloakFetchLive<T>(
 			}
 		}
 		const blocked = looksChallenge(title, vtext) || looksBlocked(status, vtext);
+		if (blocked) rmSync(jar, { force: true });
+		else saveJar(jar, await context.storageState());
 		return { status, title, finalUrl: page.url(), blocked, read: await read(page) };
 	} finally {
 		await browser.close();

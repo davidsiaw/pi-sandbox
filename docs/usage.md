@@ -182,6 +182,32 @@ where tailscale definitely works, and passed in as data.
 
 </details>
 
+## Heighliner without spice
+
+Projects with a `Kaiserfile` / `Steerfile` run under heighliner, which needs
+docker. The sandbox has no docker socket, so `heighliner` here is the spice
+client, which forwards each command to a spice server on the host. `pa` mounts
+that client (and spice's `heighliner` skill) only when a spice server is running
+as the sandbox starts.
+
+When none is, `pa` puts a fallback from the image in its place, from
+`/opt/pa/spice-fallback/`:
+
+- `heighliner` and `kaiser` **stubs** at the *end* of PATH. They print that spice
+  was not running, that the stack must not be installed in the sandbox, and to
+  ask for `sp up` and a restart of `pa`; then exit 127.
+- a short `heighliner` **skill** saying the same, so an agent that reads skills
+  before acting learns it without running anything.
+
+`pa` wires in either spice's client and skill or the fallback, never both, so the
+fallback cannot shadow the real client or collide with spice's skill, which has
+the same name. Before this, a sandbox without spice met `heighliner: command not
+found`, and agents read that as "the project cannot run, so install Ruby, gems,
+Postgres and Redis here".
+
+To get the real thing, start spice on the host (`sp up`) and restart `pa`: the
+decision is made when the sandbox starts.
+
 ## Environment toggles
 
 Set these when invoking `pa`:

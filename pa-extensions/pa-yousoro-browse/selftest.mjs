@@ -459,18 +459,56 @@ check(
 	check("waitOutChallenge clicks Turnstile and clears the challenge", after.includes("REAL CONTENT"), after);
 	check("the click is reported in progress", logs.includes("Clicked the Turnstile checkbox."), JSON.stringify(logs));
 
+	// A click that does NOT clear: with giveUpAfterClickMs the wait ends early
+	// instead of running out the whole timeout.
+	await tpage.route("https://dud.test/**", (r) =>
+		r.fulfill({
+			contentType: "text/html",
+			body:
+				"<title>Just a moment...</title><body><h2>Performing security verification</h2>" +
+				'<iframe src="https://challenges.cloudflare.com/turnstile/fake" style="width:300px;height:65px;border:0"></iframe></body>',
+		}),
+	);
+	await tpage.goto("https://dud.test/", { waitUntil: "load" });
+	const t0 = Date.now();
+	await S.waitOutChallenge(tpage, 20000, () => {}, 3000);
+	const took = Date.now() - t0;
+	check("waitOutChallenge gives up soon after a click that did not take", took < 9000, `${took}ms`);
+
 	await tpage.goto("https://site.test/plain", { waitUntil: "load" });
 	await tpage.evaluate(() => { document.body.innerHTML = "<p>no widget</p>"; });
 	check("clickTurnstile does nothing on a page with no widget", (await S.clickTurnstile(tpage)) === false);
 	await tctx.close();
 }
 
-// Tier 3: live CloakBrowser, only after the DOM dump came back as a CHALLENGE.
+// Tier 3: live CloakBrowser, only on a CHALLENGE (yousoro's, or the DOM dump's),
+// and never twice in one fetch.
 check(
-	"tier 3 (cloakFetchLive) runs only after the DOM dump, and only on a challenge",
-	idx.indexOf("cloakFetchLive(") > idx.indexOf("cloakDumpDom({") &&
-		/if \(stillBlocked && dumpChallenge\)[\s\S]{0,600}?cloakFetchLive\(/.test(idx),
+	"tier 3 (live) runs only on a challenge, and not if cloak-first already tried it",
+	/if \(stillBlocked && dumpChallenge && !liveTried\)[\s\S]{0,400}?runLive\(\)/.test(idx),
 );
+check(
+	"a challenge yousoro saw skips --dump-dom (it can only capture the interstitial)",
+	/let dumpChallenge = result\.challenge === true;\s*if \(!dumpChallenge\) \{\s*html = await cloakDumpDom/.test(idx),
+);
+check(
+	"cloak-first runs BEFORE yousoro, and yousoro still runs if it was blocked",
+	idx.indexOf("cloakFirst(requestedUrl)") > 0 &&
+		idx.indexOf("cloakFirst(requestedUrl)") < idx.indexOf("result ??= await yousoroFetch("),
+);
+check("yousoro gives up 8s after a Turnstile click that did not take", /waitOutChallenge\(page, opts\.challengeWaitMs, onProgress, 8000\)/.test(idx));
+{
+	// The jar: cloak-first routing for seeded hosts, and for any host that has one.
+	const K = await import(join(here, "..", "_shared", "cloak.ts"));
+	check("danbooru is cloak-first", K.cloakFirst("https://danbooru.donmai.us/posts?tags=x"));
+	check("google search is cloak-first", K.cloakFirst("https://www.google.com/search?q=x") && K.cloakFirst("https://www.google.co.jp/search?q=x"));
+	check("a host with no jar is not cloak-first", !K.cloakFirst("https://jar-selftest.invalid/"));
+	const { mkdirSync: mk, writeFileSync: wf } = await import("node:fs");
+	mk(K.CLOAK_JAR_DIR, { recursive: true });
+	wf(K.cloakJarPath("https://jar-selftest.invalid/"), "{}");
+	check("a host WITH a jar is cloak-first (routing memory)", K.cloakFirst("https://jar-selftest.invalid/a"));
+	rmSync(K.cloakJarPath("https://jar-selftest.invalid/"));
+}
 check("tier 3 reports its own engine", /result\.engine = "cloakbrowser-live"/.test(idx));
 check("tier 3 re-runs extract on the live page", /extractFrom\(page, params\.extract/.test(idx));
 check(
@@ -480,6 +518,11 @@ check(
 );
 const cloakSrc = readFileSync(join(here, "..", "_shared", "cloak.ts"), "utf8");
 const liveFn = cloakSrc.slice(cloakSrc.indexOf("export async function cloakFetchLive"));
+check("live CloakBrowser replays the host's cookie jar", /newContext\(storageState \? \{ storageState \} : \{\}\)/.test(liveFn));
+check(
+	"jar is saved only on success and deleted on a block",
+	/if \(blocked\) rmSync\(jar, \{ force: true \}\);\s*else saveJar\(jar,/.test(liveFn),
+);
 check("live CloakBrowser drops --enable-automation", /ignoreDefaultArgs: \["--enable-automation"\]/.test(liveFn));
 check(
 	"live CloakBrowser injects NO JS init script (its C++ patches are the fingerprint)",

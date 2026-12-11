@@ -3,9 +3,9 @@ name: web-search
 description: >-
   Search the web, fetch a URL, read a web page, look something up online, or
   verify a fact — in the pa sandbox. USE THE yousoro_browse TOOL, never curl /
-  wget / fetch / ad-hoc Playwright: the sandbox IP is a datacenter IP and gets
-  blocked (403/429/503) by search engines, Reddit, and Cloudflare-fronted sites,
-  so curl wastes attempts and fails. yousoro_browse masks the browser
+  wget / fetch / ad-hoc Playwright: plain HTTP clients and bare headless
+  browsers are fingerprinted and blocked (403/429/503) by search engines,
+  Reddit, and Cloudflare-fronted sites, so curl wastes attempts and fails. yousoro_browse masks the browser
   fingerprint, waits out Cloudflare challenges, and retries. Trigger whenever a
   fetch is blocked, a page has no answer, or you need to research a topic / find
   docs / news / papers. Covers link harvesting (extract="a" extract_attr="href")
@@ -211,7 +211,7 @@ cloak_browse url="https://example.com"
 
 ## 薦用之搜索引擎與源
 
-（自匣中 IP 試之，機房 IP，地定於東京。用可通者，避 Cloudflare 牆者。）
+（自匣中試之，地定於東京。用可通者，避 Cloudflare 牆者。）
 
 **元搜索（覓源）：**
 
@@ -223,7 +223,8 @@ cloak_browse url="https://example.com"
 - ❌ **Google**——`https://www.google.com/search?q=...`——**今多轉 `/sorry/` 之擋頁**
   （「detected unusual traffic」，HTTP **200**，題為所求之 URL，故昔之檢查不能識，
   誤報為得其頁；已修，今正報 `Blocked: true` 而自升 cloak）。
-  匣之 IP 乃機房之 IP，Google 於此最嚴。**勿以 Google 為首選**，取 DuckDuckGo／Yahoo。
+  Google 於自動之訪最嚴。**勿以 Google 為首選**，取 DuckDuckGo／Yahoo。
+  今 yousoro_browse 遇 Google 先用 live CloakBrowser（Playwright 之 Chromium 必遭 /sorry/），時或得通，然仍屬 IP 速率之運，勿連發。
   偶通之時，其 SERP 亦為日文、鏈裹 tracker（綴 `&hl=en&gl=us` 稍可）。
 - ✅ **Bing**——`https://www.bing.com/search?q=...`——**今通**（yousoro_browse 之指紋掩護既備 Google Chrome UA、真 GPU，昔之 CAPTCHA 不復現）。返直 URL、豐 snippet。
 
@@ -302,7 +303,7 @@ cloak_browse url="https://example.com"
 - **reCAPTCHA v3 / Turnstile / 行為檢測**: `cloak_browse` (唯一能過 reCAPTCHA v3 的免費方案)
 - **一具既敗**: 此匣唯 Chromium 二途（yousoro／cloak），且前者已自升後者。二皆敗則**另尋一源**，勿更端。
 
-通則：多數 Cloudflare「Just a moment」瞬擋今由 yousoro_browse 自過（Google Chrome 指紋、真 GPU、候其自解）。此類站行「**先 403 後轉**」之關——首返 403 挑戰頁，指紋過則轉真頁；故初之 403 非真擋，工具候其自解，過則以 200 論。然**圖形 CAPTCHA（Mojeek）、Google 之 `/sorry/` 速率擋、與最硬之 managed challenge（find.4chan.org）仍不得過**——此非指紋之事，乃須解謎或真 residential IP。若一源重試後仍 `blocked: true`，則另尋一源，勿捶之。
+通則：多數 Cloudflare「Just a moment」瞬擋今由 yousoro_browse 自過（Google Chrome 指紋、真 GPU、候其自解）。此類站行「**先 403 後轉**」之關——首返 403 挑戰頁，指紋過則轉真頁；故初之 403 非真擋，工具候其自解，過則以 200 論。然**圖形 CAPTCHA（Mojeek）、Google 之 `/sorry/` 速率擋、與最硬之 managed challenge（find.4chan.org）仍不得過**——此非指紋之事，乃須解謎或換 IP。若一源重試後仍 `blocked: true`，則另尋一源，勿捶之。
 
 **今 `yousoro_browse` 遭擋則自升 CloakBrowser**（見上），故所見之 `Blocked: true`，乃二引擎皆敗之果，非未試最強者也。
 
@@ -343,5 +344,5 @@ cloak_browse url="https://example.com"
 - **勿於何處手改 `Accept` 頭**——某站（Reddit）返削之三項 fallback。yousoro_browse 已避此。
 - feed（Reddit、鏡）需 `scroll` 以載首數項之外。
 - `extract` 返 **innerText**；唯 `extract_attr` 返 URL。集鏈**必**傳 `extract_attr="href"`。
-- 機房／民 IP 之擋乃每站之限速——若 `blocked: true` 重試（含自升 CloakBrowser）後仍持，則另尋一源，勿捶之。
+- IP 之擋乃每站之限速——若 `blocked: true` 重試（含自升 CloakBrowser）後仍持，則另尋一源，勿捶之。
 - 擇內容域之 selector（`article a`、`main a`）勝裸 `a`，以減候選集之 nav／樣板之雜。

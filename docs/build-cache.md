@@ -100,7 +100,7 @@ Top to bottom, cheapest-to-invalidate last:
 3. dependency manifests   pa-extensions/*/package.json (+ lockfiles) ONLY
 4. expensive installs     npm installs (+ ONNX prune), uitag model bake
 5. source                 COPY pa-extensions   (+ the --verify guard)
-6. prose & runtime files  pa-skills, docs, APPEND_SYSTEM.base.md, entrypoint
+6. prose & runtime files  pa-skills, pa-spice-fallback, docs, APPEND_SYSTEM.base.md, entrypoint
 7. pi itself              install-pi.sh (PI_VERSION changes nightly, so last)
 ```
 

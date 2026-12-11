@@ -172,6 +172,13 @@ RUN bash /tmp/install-extension-deps.sh --verify && rm /tmp/install-extension-de
 # both model bakes and the pi install for a one-line doc edit.
 COPY pa-skills /opt/pa/skills
 
+# Used only when NO spice server was running as the sandbox started: a stub
+# `heighliner`/`kaiser` that says so, and a short `heighliner` skill telling the
+# agent to ask for `sp up` instead of installing the project's stack here. `pa`
+# wires in one or the other, never both, so it cannot shadow the real client or
+# collide with spice's skill of the same name. See docs/usage.md.
+COPY pa-spice-fallback /opt/pa/spice-fallback
+
 # The sandbox's own documentation, so an agent can answer "why can't I sudo?" or
 # "where do files persist?" from inside a container without being handed a repo
 # URL. Mirrors how pi ships its own docs: files on disk plus a pointer in the

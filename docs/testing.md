@@ -75,6 +75,8 @@ cache volume, exercising the real runtime path a user would hit.
 | baked APPEND_SYSTEM.base.md present | container guidance is baked into the image |
 | baked skill present | a skill is baked at `/opt/pa/skills` |
 | baked extension present | an extension is baked at `/opt/pa/extensions` |
+| heighliner/kaiser stub explains spice is down (exit 127) | `/opt/pa/spice-fallback/bin/kaiser` (and through it `heighliner`) prints the `sp up` advice and exits 127 |
+| fallback heighliner skill present | `/opt/pa/spice-fallback/skills/heighliner/SKILL.md` is baked, named `heighliner` |
 | baked extension loads (no load error) | pi loads the baked extension without error |
 | PA_PACKAGES-style mount visible at `/opt/pa/local-packages/<name>` | a host pi-package checkout bind-mounted the way the launcher mounts it is readable by the arbitrary uid |
 | mounted host package is read-only | the agent cannot write into your private-package checkout; to edit it you run `pa` inside it |

@@ -137,7 +137,7 @@ question. Measured on Google's `/sorry/`: 27s and 3 page loads saved.
 ### The block that reported success: Google's `/sorry/`
 
 Worth calling out, because it defeated all three signals at once and was found in
-a live drive rather than by a test. Google redirects a datacenter IP to
+a live drive rather than by a test. Google redirects traffic it flags as automated to
 `/sorry/index?continue=...`, and that page:
 
 - returns **HTTP 200**, so the `403/429/503` check passes it;
@@ -275,8 +275,34 @@ Escalation is three tiers, cheapest first:
 | Tier | Engine header | What it is | Runs when |
 |---|---|---|---|
 | 1 | `yousoro` | Playwright Chromium + JS stealth; waits out challenges, clicks Turnstile | always |
-| 2 | `cloakbrowser` | CloakBrowser `--dump-dom` (~1s, no CDP attached) | tier 1 blocked |
-| 3 | `cloakbrowser-live` | CloakBrowser driven by Playwright; waits out the challenge, clicks Turnstile | tier 2 returned a **challenge** page |
+| 2 | `cloakbrowser` | CloakBrowser `--dump-dom` (~1s, no CDP attached) | tier 1 blocked by a **non-challenge** block |
+| 3 | `cloakbrowser-live` | CloakBrowser driven by Playwright; waits out the challenge, clicks Turnstile | tier 1 or tier 2 ended on a **challenge** page |
+
+A challenge tier 1 could not clear skips tier 2: the dump can only capture the
+interstitial (danbooru: 9s to dump "Just a moment..."). Tier 1 also stops 8s
+after a Turnstile click that did not take, instead of running out its 20s.
+
+### Cookie jar and cloak-first routing
+
+Tier 3 keeps one Playwright `storageState` per hostname in
+`$TMPDIR/pa-cloak-jar/<host>.json` (sandbox lifetime). Saved only after a
+fetch that got through, deleted after a blocked one so a tainted jar (Google's
+`_GRECAPTCHA`) is not replayed.
+
+A host with a jar, or on the seed list in `_shared/cloak.ts`
+(`CLOAK_FIRST_HOSTS`: `*.donmai.us`, `google.<tld>`), goes to tier 3 **first**.
+If that is blocked, the normal tier 1 → 2 → 3 pipeline still runs (tier 3 is
+not repeated). The engine line says `host known to block yousoro, so
+CloakBrowser went first`.
+
+Measured (2026-12, from this sandbox):
+
+| URL | before | first fetch | later fetches |
+|---|---|---|---|
+| danbooru `/posts?tags=…` | 40s (tier 1 wait + dump + live) | 14s | 1–3s (cf_clearance replayed) |
+| icy-veins `/wow/` | ~30s | 27s | 2s |
+| Google `/search` | blocked (Playwright: /sorry/ 4/4) | CloakBrowser passes some tries | still an IP-rate lottery |
+| fandom wikis | 5–8s, tier 1 | unchanged | unchanged |
 
 Why tier 3 exists (measured on icy-veins.com, a Cloudflare **managed**
 challenge, `cType: 'managed'`, new wording "Performing security verification"):
@@ -412,7 +438,7 @@ and direct probes, from the sandbox:
   it's a network-layer signal unreachable from page JS.
 - **IP reputation** — the sandbox egresses from whatever IP Docker resolves (home/ISP on macOS, datacenter on cloud).
 - **Image CAPTCHAs** (e.g. PyPI) and the **hardest managed challenges** (e.g.
-  `find.4chan.org`) — need a solver or a residential IP, not a better
+  `find.4chan.org`) — need a solver or a different IP, not a better
   fingerprint.
 
 ### Observed effect on the `web-search` blocklist

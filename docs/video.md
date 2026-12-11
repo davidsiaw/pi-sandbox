@@ -68,7 +68,7 @@ The skill has the exact commands, the failure table and what to report.
 
 ## Limits
 
-- YouTube may gate a datacenter IP or a video ("Sign in to confirm you're not a
+- YouTube may gate the sandbox's traffic or a video ("Sign in to confirm you're not a
   bot", age-gated videos). The fix is a user-supplied `cookies.txt` passed with
   `--cookies`; the agent must never ask for a password. In testing from the
   sandbox, YouTube metadata, subtitles, full downloads and section downloads

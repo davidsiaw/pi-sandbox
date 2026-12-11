@@ -204,8 +204,8 @@ run 'mise settings get idiomatic_version_file_enable_tools' | grep -q 'ruby' \
 # MISE_OFFLINE=1 is load-bearing, not tidiness. Expanding the partial pin "3.4"
 # into a concrete version needs the ruby-build definition list, which mise clones
 # into $MISE_CACHE_DIR -- in the EPHEMERAL home, so cold on every container. When
-# that fetch fails or is rate-limited (a datacenter IP hits GitHub's anonymous
-# limit readily) mise degrades to:
+# that fetch fails or is rate-limited (GitHub's anonymous API
+# limit is low) mise degrades to:
 #
 #   mise WARN  Failed to resolve tool version list for ruby: ...
 #   mise WARN  Plugin ruby does not have a version set
@@ -776,6 +776,15 @@ run 'ls /opt/pa/skills/*/SKILL.md 2>/dev/null' | grep -q SKILL.md \
   && pass "baked skill present" || fail "baked skill missing"
 run 'ls /opt/pa/extensions/*/index.ts 2>/dev/null' | grep -q index.ts \
   && pass "baked extension present" || fail "baked extension missing"
+
+# Without spice, pa puts this stub on PATH so the agent is told to ask for
+# `sp up` instead of meeting "command not found" and installing the stack here.
+out="$(run '/opt/pa/spice-fallback/bin/kaiser up -av 2>&1; echo "exit=$?"')"
+echo "$out" | grep -q 'sp up' && echo "$out" | grep -q 'exit=127' \
+  && pass "heighliner/kaiser stub explains spice is down (exit 127)" \
+  || fail "heighliner stub missing or wrong: $out"
+run 'grep -q "^name: heighliner$" /opt/pa/spice-fallback/skills/heighliner/SKILL.md && echo FOUND' | grep -q FOUND \
+  && pass "fallback heighliner skill present" || fail "fallback heighliner skill missing"
 
 out="$(run 'pi -e /opt/pa/extensions/pa-example -p hi 2>&1 | head -20')"
 if echo "$out" | grep -qi 'Failed to load extension'; then
