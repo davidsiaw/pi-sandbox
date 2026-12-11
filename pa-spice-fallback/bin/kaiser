@@ -1,0 +1,3 @@
+#!/bin/sh
+# heighliner used to be called kaiser; same message under the old name.
+exec "$(dirname "$0")/heighliner" "$@"

@@ -1,0 +1,19 @@
+#!/bin/sh
+# Stand-in for heighliner when no spice server was running as this sandbox
+# started. `pa` puts this directory on PATH only in that case; with spice up,
+# the real client from /opt/spice/client is used instead. See
+# docs/usage.md#heighliner-without-spice.
+#
+# Without it the agent meets `heighliner: command not found`, concludes the
+# project cannot be run, and starts installing Ruby, gems, Postgres and Redis
+# here -- the one thing that must not happen.
+name="$(basename "$0")"
+cat >&2 <<MSG
+$name: not available in this sandbox: no spice server was running when it started.
+
+This project runs in heighliner's containers (app, database, services), not here.
+Do NOT install Ruby, gems, Postgres, Redis or docker in the sandbox to get around this.
+
+Ask the user to start spice on the host with \`sp up\`, then restart this pa session.
+MSG
+exit 127
