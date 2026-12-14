@@ -300,7 +300,7 @@ Even when a host `SYSTEM.md` *replaces* the base prompt, pi still appends
 `APPEND_SYSTEM.md` afterward — so the container guidance lands either way. No
 shell interpolation of prompt text is involved; pi loads the files natively.
 
-## Quiet startup (no changelog blob)
+## Quiet startup (no changelog blob, no Radius ad)
 
 pi shows a "What's New" changelog on startup when the `lastChangelogVersion` in
 `settings.json` is older than the installed pi version. In a sandbox the host
@@ -314,6 +314,12 @@ entrypoint runs `seed-settings.sh`, which writes a **writable**
 settings plus `lastChangelogVersion` set to the image's pi version. Since that
 always matches the installed version, there are no "new" entries and no
 changelog. Your host `settings.json` is never modified.
+
+The same seed sets `radiusIntroShown: true`. pi plays a one-time "Pi to Radius"
+startup animation (an ad for Earendil's Radius service) until that flag is
+saved, and since the seeded file is rebuilt every start it would otherwise play
+every run. `smoketest.sh` scans the pi bin for every `*Shown` settings flag and
+fails if one is not seeded, so a new upstream promo is caught at build time.
 
 ## Project trust
 

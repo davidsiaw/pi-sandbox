@@ -278,6 +278,38 @@ ver="$(run 'cat /usr/lib/node_modules/@earendil-works/pi-coding-agent/package.js
 run 'cat "$HOME/.pi/agent/settings.json"' | grep -q "\"lastChangelogVersion\": \"${ver}\"" \
   && pass "settings seeded with current version (no changelog)" || fail "settings not seeded with pi version"
 
+# One-shot startup promos (e.g. the "Pi to Radius" morph advertising Earendil's
+# Radius service) play until pi writes `<name>Shown: true` to settings.json. The
+# seeded settings.json is rebuilt every start, so each one replays EVERY run
+# unless seed-settings.sh pre-sets it. Discovered from the tree the pi bin loads
+# (`this.settings.<x>Shown === true` getters), so a new promo added upstream
+# fails here instead of silently showing up. Fix by adding the key to the list
+# in seed-settings.sh.
+out="$(run "cat > /tmp/shown.mjs <<'EOF'
+import fs from \"node:fs\";
+import path from \"node:path\";
+import os from \"node:os\";
+const root = \"/usr/lib/node_modules/@earendil-works/pi-coding-agent\";
+const bin = JSON.parse(fs.readFileSync(path.join(root, \"package.json\"), \"utf8\")).bin.pi;
+const keys = new Set();
+const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+  const p = path.join(d, e.name);
+  if (e.isDirectory()) walk(p);
+  else if (e.name.endsWith(\".js\"))
+    for (const m of fs.readFileSync(p, \"utf8\").matchAll(/this\\.settings\\.(\\w+Shown)\\s*===\\s*(?:!0|true)/g)) keys.add(m[1]);
+} };
+walk(path.dirname(path.join(root, bin)));
+const s = JSON.parse(fs.readFileSync(path.join(os.homedir(), \".pi/agent/settings.json\"), \"utf8\"));
+const missing = [...keys].filter((k) => s[k] !== true);
+if (!keys.has(\"radiusIntroShown\")) console.log(\"DISCOVERY_BROKEN found=\" + [...keys].join(\",\"));
+else if (missing.length) console.log(\"PROMO_UNSEEDED \" + missing.join(\",\"));
+else console.log(\"PROMOS_SEEDED \" + [...keys].join(\",\"));
+EOF
+node /tmp/shown.mjs 2>&1")"
+echo "$out" | grep -q '^PROMOS_SEEDED' \
+  && pass "startup promos pre-marked shown (no Radius ad)" \
+  || fail "startup promo would play every run (add to seed-settings.sh): $out"
+
 # trust.json must be writable AND pre-trust the project cwd (so pi never
 # prompts or hits EROFS writing it). Run the entrypoint's seed against a chosen
 # workdir and assert that resolved path is trusted true.

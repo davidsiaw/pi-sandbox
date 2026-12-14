@@ -75,7 +75,7 @@ picon/
     ├── install-mise.sh        # mise, system-wide
     ├── setup-home.sh          # writable HOME for arbitrary uid
     ├── merge-append-system.sh # merges host + baked APPEND_SYSTEM at startup
-    ├── seed-settings.sh       # seeds settings.json to suppress the changelog
+    ├── seed-settings.sh       # seeds settings.json to suppress changelog + Radius ad
     └── entrypoint.sh          # passwd entry + append merge + settings seed
 ```
 

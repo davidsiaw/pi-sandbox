@@ -331,9 +331,10 @@ Runs from the entrypoint as the runtime uid. Writes a writable
 `~/.pi/agent/settings.json` combining the staged host settings
 (`/opt/pa/settings.host.json`, if the launcher mounted one) with
 `lastChangelogVersion` set to the installed pi version (read from the package's
-`package.json`). This stops pi from replaying its startup changelog every run —
-the host `settings.json` can't be written to (mounted read-only), so pi could
-never persist the seen version itself. The host file is never modified. See
+`package.json`) and `radiusIntroShown: true`. These stop pi from replaying its
+startup changelog and its one-time Radius ad animation every run — the host
+`settings.json` can't be written to (mounted read-only), so pi could never
+persist either itself. The host file is never modified. See
 [usage.md](usage.md).
 
 ## scripts/seed-trust.sh

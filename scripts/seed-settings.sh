@@ -15,5 +15,9 @@ node -e '
   let settings = {};
   try { settings = JSON.parse(fs.readFileSync(hostPath, "utf-8")); } catch {}
   if (version) settings.lastChangelogVersion = version;
+  // One-shot startup promos pi records as "shown" in settings.json. The seeded
+  // file is rebuilt every container start, so without this they replay every run.
+  // smoketest.sh fails on any *Shown flag pi reads that is missing here.
+  for (const key of ["radiusIntroShown"]) settings[key] = true;
   fs.writeFileSync(target, JSON.stringify(settings, null, 2) + "\n");
 ' "$HOST" "$TARGET" "$VERSION"

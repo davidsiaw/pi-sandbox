@@ -123,7 +123,8 @@ so mise activates).
 
 `seed-settings.sh` writes a writable `~/.pi/agent/settings.json` from the staged
 host copy (`/opt/pa/settings.host.json`, if mounted) plus `lastChangelogVersion`
-set to the image's pi version, so pi never replays its startup changelog. See
+set to the image's pi version and `radiusIntroShown: true`, so pi never replays
+its startup changelog or its one-time Radius ad animation. See
 [usage.md](usage.md).
 
 ## The arbitrary-uid model (why no user is baked)
