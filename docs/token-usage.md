@@ -95,7 +95,7 @@ agent dir.
 To run it *inside* a sandbox instead, install ruby first — none is baked:
 
 ```bash
-mise use -g ruby@3.4.10
+mise use -g ruby@4.0.10
 ```
 
 ```

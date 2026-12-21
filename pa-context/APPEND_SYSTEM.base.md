@@ -9,7 +9,7 @@
   一、求其速；二、析為小段，逐一行之；三、皆不能，乃置於背景（`nohup … > log 2>&1 &`），
   以短時之呼觀其 log——**此唯末策，勿先用之**。
 - 三語（紅寶、結、蟒）皆 mise 掌。唯系統之結預備，居 `/usr/bin/node`，乃 pi 之命，勿犯。
-- **紅寶 3.4 已備，徑用 `ruby`／`gem`／`bundle`，勿先裝、勿改 PATH。**
+- **紅寶 4.0 已備，徑用 `ruby`／`gem`／`bundle`，勿先裝、勿改 PATH。**
   其主版釘於 `/etc/mise/config.toml`（系統之config，越窖之覆而存）。
   若報「Tool not installed」或「command not found」，乃此窖初新耳（shims 亦居窖中，
   新窖則無），一行足矣：`mise install ruby`（預鑄之貨，約七秒，非鑄自源）。
@@ -39,6 +39,8 @@
 - **視頻之則**：欲取視頻之訊（YouTube 等之鏈、或本地之檔）——**先讀 `video` 技**：以 `yt-dlp` 取之、
   以 `ffmpeg` 截幀成帶時戳之聯圖而 `read` 之，字幕可得則先取其文。**勿以 `page_console`／`screenshot_url` 播而截之**——
   覽器所見唯一幀，或廣告、或同意之牆，徒耗多呼。
+- **RSpec 之則**：凡書、改、審 `*_spec.rb`（紅寶、Rails 之工皆然）——**先讀 `rspec` 技**而循之，
+  雖工之舊 spec 異其式，亦以此技為準：勿用 `let`／`subject`／`before`／`context`，勿樁 `ENV`。
 - **`sudo` 不在**（核所禁，非設定之誤）。需裝缺具，用 **`pa-apt install <包>`**：
   其不需根，自解依賴，解包於 `~/.local/pa-apt`，其徑早在 PATH，裝畢即用。
     - `pa-apt install jq`、`pa-apt list`、`pa-apt path`

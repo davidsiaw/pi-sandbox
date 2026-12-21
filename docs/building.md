@@ -34,6 +34,7 @@ TAGS="davidsiaw/pi-sandbox:latest davidsiaw/pi-sandbox:0.80.3" sh build.sh   # m
 | `BUILDER`   | `pi-sandbox-builder`             | buildx builder name |
 | `SKIP_QEMU` | `0`                              | `1` = don't run the binfmt install step |
 | `PI_VERSION`| `latest`                         | pi release to install (passed as `--build-arg`) |
+| `PA_RUBY_VERSION` | Dockerfile default (`4.0.10`) | default Ruby to pin (passed as `--build-arg`) |
 | `TAGS`      | —                                | space-separated tag list; overrides `TAG` when set |
 
 ### Important: multi-arch images can't be loaded locally
@@ -68,34 +69,45 @@ Two jobs: a lightweight **check** that decides whether to build, and the
 
 Triggers:
 
-- **schedule** (daily `cron`) — checks npm for a newer pi and builds if the
-  matching image tag doesn't exist yet
+- **schedule** (daily `cron`) — checks npm for a newer pi and `jdx/ruby` for a
+  newer Ruby patch release, and builds if either one isn't in the published image yet
 - **push** to `master` or a `v*` tag — always builds (source changed)
 - **workflow_dispatch** — manual, with optional `pi_version` (blank = npm
-  latest) and `force` (build even if the tag already exists)
+  latest), `ruby_version` (blank = newest prebuilt in `RUBY_SERIES`) and
+  `force` (build even if the tag already exists)
 
 ### The check job
 
 1. Resolves the pi version: the `pi_version` input if given, else npm's
    `@earendil-works/pi-coding-agent@latest`.
-2. Decides `should_build`:
+2. Resolves the default Ruby: the `ruby_version` input if given, else the newest
+   stable release in `RUBY_SERIES` (`4.0`) on
+   [`jdx/ruby`](https://github.com/jdx/ruby/releases) that has **both** the
+   `x86_64_linux` and `arm64_linux` tarballs. That's where mise downloads its
+   prebuilt Rubies from. Upstream ruby-lang.org (or `mise latest`) would be the
+   wrong source: a release shows up there before its prebuilts are published,
+   and pinning it then would make `mise install ruby` compile from source.
+3. Decides `should_build`:
    - push event → always true
    - `force=true` → true
-   - otherwise → true only if `davidsiaw/pi-sandbox:<version>` does **not**
-     already exist on Docker Hub (checked via the registry tags API,
-     HTTP 200 = exists = skip).
-3. Exposes `pi_version` and `should_build` as outputs.
+   - `davidsiaw/pi-sandbox:<version>` doesn't exist on Docker Hub (checked
+     via the registry tags API) → true
+   - it exists but its `pa.ruby.version` label isn't the resolved Ruby → true.
+     This is what ships a Ruby security release without waiting for pi. Images
+     from before the label existed count as stale, so they get rebuilt once.
+   - otherwise → skip
+4. Exposes `pi_version`, `ruby_version` and `should_build` as outputs.
 
 ### The build job
 
 Runs only when `should_build == 'true'`. It first builds a single-arch
 (`linux/amd64`) image, loads it locally, and runs `smoketest.sh` against it.
 Only if the smoke test passes does it build both arches with
-`--build-arg PI_VERSION=<version>` and push two tags: `:latest` and
+`--build-arg PI_VERSION=<version>` and `PA_RUBY_VERSION=<ruby>` and push two tags: `:latest` and
 `:<version>`. (Multi-arch images can't be loaded locally, hence the separate
 load-and-test build; the buildx cache makes the second build cheap.) The
-`:<version>` tag is what the next scheduled check looks for, so each pi release
-is built at most once.
+`:<version>` tag (and its Ruby label) is what the next scheduled check looks
+for, so each pi release is built once, plus once per Ruby patch release.
 
 Steps: checkout → setup QEMU → setup buildx → log in to Docker Hub →
 build+load amd64 → smoke test → build-push both arches.

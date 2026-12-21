@@ -284,7 +284,7 @@ Dockerfile.
 Also writes two config files that make Ruby usable without ceremony:
 
 - **`/etc/mise/config.toml`** pins the default Ruby (`PA_RUBY_VERSION`, default
-  `3.4`). It has to be here: `mise use -g` writes `~/.config`, which is wiped
+  `4.0.10`; CI passes the newest 4.0.x patch). It has to be here: `mise use -g` writes `~/.config`, which is wiped
   every run, and `$MISE_DATA_DIR` is shadowed by the cache volume. Only
   `/etc` survives both.
 - **`/etc/profile.d/mise.sh`** activates mise, then re-appends the shims dir to

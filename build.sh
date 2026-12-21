@@ -66,6 +66,9 @@ fi
 if [ -n "${PA_UITAG_MODEL_URL:-}" ]; then
   BUILD_ARGS+=(--build-arg "PA_UITAG_MODEL_URL=${PA_UITAG_MODEL_URL}")
 fi
+if [ -n "${PA_RUBY_VERSION:-}" ]; then
+  BUILD_ARGS+=(--build-arg "PA_RUBY_VERSION=${PA_RUBY_VERSION}")
+fi
 if [ -n "${YTDLP_VERSION:-}" ]; then
   BUILD_ARGS+=(--build-arg "YTDLP_VERSION=${YTDLP_VERSION}")
 fi

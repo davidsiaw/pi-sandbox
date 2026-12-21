@@ -153,8 +153,8 @@ run 'test -d ~/.local/share/mise/installs/ruby/3.3.5 && echo INSTALLED || echo A
 # highest-precedence config rather than the merged view, so it returns nothing
 # as soon as a ~/.config/mise/config.toml exists -- which `mise use -g node@20`
 # creates further down. That made this check pass only by virtue of test order.
-run 'cat /etc/mise/config.toml' | grep -qE '^ruby = "3\.4' \
-  && pass "ruby 3.4 pinned as system default" || fail "no system-wide ruby default"
+run 'cat /etc/mise/config.toml' | grep -qE '^ruby = "4\.0' \
+  && pass "ruby 4.0 pinned as system default" || fail "no system-wide ruby default"
 
 # The pin must come from the baked system config, with no help from HOME.
 out="$(run 'ls ~/.config/mise/config.toml 2>&1 || true; mise config ls 2>&1')"
@@ -189,7 +189,7 @@ echo "$out" | grep -q ORDER_OK \
 
 # A pinned default must NOT override a project's own .ruby-version. Current mise
 # ignores idiomatic version files unless opted in, which would make a repo
-# pinning 3.3.5 silently run the 3.4 default -- a worse failure than an error.
+# pinning 3.3.5 silently run the 4.0 default -- a worse failure than an error.
 run 'mise settings get idiomatic_version_file_enable_tools' | grep -q 'ruby' \
   && pass ".ruby-version is honored (idiomatic version files enabled)" \
   || fail ".ruby-version ignored: project pins would be silently overridden"
@@ -201,8 +201,10 @@ run 'mise settings get idiomatic_version_file_enable_tools' | grep -q 'ruby' \
 # baked into the image; the runtime is not. Assert the config resolves, and
 # report the install state rather than failing on it.
 #
-# MISE_OFFLINE=1 is load-bearing, not tidiness. Expanding the partial pin "3.4"
-# into a concrete version needs the ruby-build definition list, which mise clones
+# MISE_OFFLINE=1 is load-bearing, not tidiness. The pin is exact now (CI sets
+# the newest 4.0.x patch), but a partial pin -- a local build passing
+# PA_RUBY_VERSION=4.0 -- is still legal, and expanding one into a concrete
+# version needs the ruby-build definition list, which mise clones
 # into $MISE_CACHE_DIR -- in the EPHEMERAL home, so cold on every container. When
 # that fetch fails or is rate-limited (GitHub's anonymous API
 # limit is low) mise degrades to:
@@ -212,15 +214,16 @@ run 'mise settings get idiomatic_version_file_enable_tools' | grep -q 'ruby' \
 #
 # with an EMPTY stdout and exit 0 -- so this failed intermittently for a reason
 # that has nothing to do with the image. Offline, mise answers from config alone:
-# "3.4" on a cold cache, "3.4.7" on a warm one. Both satisfy ^3\.4, and both prove
+# the pin itself ("4.0.10"; a partial "4.0" stays "4.0" cold). Either satisfies
+# ^4\.0, which matches whichever patch CI picked, and proves
 # the only thing under test: the baked pin reaches the resolver.
-run 'MISE_OFFLINE=1 mise current ruby 2>/dev/null | tail -1' | grep -q '^3\.4' \
-  && pass "system default resolves to a 3.4.x" \
-  || fail "system default does not resolve to 3.4.x"
+run 'MISE_OFFLINE=1 mise current ruby 2>/dev/null | tail -1' | grep -q '^4\.0' \
+  && pass "system default resolves to a 4.0.x" \
+  || fail "system default does not resolve to 4.0.x"
 
 out="$(run 'cd /tmp && ruby -v 2>&1 || true')"
-if echo "$out" | grep -q 'ruby 3\.4'; then
-  pass "ruby 3.4 runs from the cache volume"
+if echo "$out" | grep -q 'ruby 4\.0'; then
+  pass "ruby 4.0 runs from the cache volume"
 else
   note "ruby not built in this fresh volume (expected): one 'mise install ruby' populates it"
 fi
@@ -967,6 +970,14 @@ run 'test -s /opt/pa/skills/pa-console/SKILL.md && echo CONSOLE_SKILL_OK' | grep
 run 'n=$(grep -c page_console /opt/pa/skills/pa-console/SKILL.md 2>/dev/null || echo 0); [ "$n" -ge 5 ] && echo CONSOLE_SKILL_DOCS_OK' | grep -q CONSOLE_SKILL_DOCS_OK \
   && pass "pa-console skill documents the tools" \
   || fail "pa-console skill does not mention page_console enough to be useful"
+
+# The rspec rules only bind because APPEND_SYSTEM tells the agent to read the
+# `rspec` skill before touching a spec. If the skill is not baked (or its name
+# drifts from what APPEND_SYSTEM says), that line points at nothing and the
+# agent silently falls back to let/before/context.
+run 'grep -q "^name: rspec$" /opt/pa/skills/rspec/SKILL.md && grep -q ".rspec. 技" /opt/pa/APPEND_SYSTEM.base.md && echo RSPEC_SKILL_OK' | grep -q RSPEC_SKILL_OK \
+  && pass "rspec skill baked and referenced by APPEND_SYSTEM" \
+  || fail "rspec skill missing, or APPEND_SYSTEM no longer points at it"
 
 # video skill guard, offline. Builds a 6s test clip, then exercises the real
 # path end to end: yt-dlp must load its system config (node as the JS runtime,

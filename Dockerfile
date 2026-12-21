@@ -50,8 +50,12 @@ ENV MISE_DATA_DIR=/home/agent/.local/share/mise
 ENV PATH=/home/agent/.local/share/mise/shims:/usr/local/bin:$PATH
 ENV MISE_NOT_FOUND_AUTO_INSTALL=false
 # Default Ruby, pinned system-wide in /etc/mise/config.toml by the script below.
-# Partial on purpose: mise resolves "3.4" to the newest installed 3.4.x.
-ARG PA_RUBY_VERSION=3.4
+# Exact on purpose: a partial "4.0" means the newest 4.0.x ALREADY INSTALLED in
+# the cache volume, which can be an old, vulnerable patch. CI passes the newest
+# prebuilt 4.0.x (see .github/workflows/build.yml); this default is for local
+# builds. The label is how the scheduled check knows which Ruby an image pins.
+ARG PA_RUBY_VERSION=4.0.10
+LABEL pa.ruby.version="${PA_RUBY_VERSION}"
 COPY scripts/install-mise.sh /tmp/install-mise.sh
 RUN PA_RUBY_VERSION="${PA_RUBY_VERSION}" bash /tmp/install-mise.sh && rm /tmp/install-mise.sh
 

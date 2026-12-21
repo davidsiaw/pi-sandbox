@@ -16,6 +16,9 @@ on:
       pi_version:
         description: "pi version to build (blank = npm latest)"
         default: ""
+      ruby_version:
+        description: "default Ruby to pin, e.g. 4.0.10 (blank = newest prebuilt in RUBY_SERIES)"
+        default: ""
       force:
         description: "Build even if the version tag already exists"
         type: boolean
@@ -37,12 +40,20 @@ jobs:
     outputs:
       should_build: ${{ steps.decide.outputs.should_build }}
       pi_version: ${{ steps.decide.outputs.pi_version }}
+      ruby_version: ${{ steps.decide.outputs.ruby_version }}
     steps:
       - name: Resolve pi version and whether it needs building
         id: decide
         env:
           IMAGE: davidsiaw/pi-sandbox
           INPUT_VERSION: ${{ github.event.inputs.pi_version }}
+          INPUT_RUBY: ${{ github.event.inputs.ruby_version }}
+          # The default Ruby follows the newest PATCH release of this series.
+          # Moving to a new minor (4.1) is a deliberate change: bump this, the
+          # PA_RUBY_VERSION default in the Dockerfile, and the ^4\.0 checks in
+          # smoketest.sh together.
+          RUBY_SERIES: "4.0"
+          GH_TOKEN: ${{ github.token }}
           FORCE: ${{ github.event.inputs.force }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -61,6 +72,38 @@ jobs:
           echo "pi_version=${version}" >> "$GITHUB_OUTPUT"
           echo "Resolved pi version: ${version}"
 
+          # Resolve Ruby from jdx/ruby -- where mise downloads its prebuilt
+          # Rubies -- not from ruby-lang.org or `mise latest`. A release appears
+          # upstream before its prebuilts are published; pinning it then would
+          # make `mise install ruby` compile from source (minutes, and needs
+          # build deps), or fail. So: newest stable release in the series that
+          # has a prebuilt for BOTH arches this image ships. Release tags carry
+          # a rebuild suffix (4.0.9-2), which is stripped.
+          if [ -n "${INPUT_RUBY}" ]; then
+            ruby="${INPUT_RUBY}"
+          else
+            ruby="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" \
+                "https://api.github.com/repos/jdx/ruby/releases?per_page=100" \
+              | jq -r --arg series "${RUBY_SERIES}" '
+                  [ .[]
+                    | select((.draft or .prerelease) | not)
+                    | (.tag_name | sub("-[0-9]+$"; "")) as $v
+                    | select($v | test("^[0-9]+\\.[0-9]+\\.[0-9]+$"))
+                    | select($v | startswith($series + "."))
+                    | [.assets[].name] as $a
+                    | select(any($a[]; . == "ruby-\($v).x86_64_linux.tar.gz"))
+                    | select(any($a[]; . == "ruby-\($v).arm64_linux.tar.gz"))
+                    | $v ]
+                  | unique | .[]' \
+              | sort -V | tail -1)"
+          fi
+          if [ -z "${ruby}" ]; then
+            echo "Could not resolve a prebuilt Ruby ${RUBY_SERIES}.x" >&2
+            exit 1
+          fi
+          echo "ruby_version=${ruby}" >> "$GITHUB_OUTPUT"
+          echo "Resolved ruby version: ${ruby}"
+
           # Always build on push/tag events (source changed).
           if [ "${EVENT}" = "push" ]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
@@ -74,15 +117,28 @@ jobs:
             exit 0
           fi
 
-          # For schedule/dispatch: build only if the version tag is missing.
+          # For schedule/dispatch: build if the version tag is missing...
           code="$(curl -s -o /dev/null -w '%{http_code}' \
             "https://hub.docker.com/v2/repositories/${IMAGE}/tags/${version}")"
-          if [ "${code}" = "200" ]; then
-            echo "should_build=false" >> "$GITHUB_OUTPUT"
-            echo "tag ${version} already exists -> skip"
-          else
+          if [ "${code}" != "200" ]; then
             echo "should_build=true" >> "$GITHUB_OUTPUT"
             echo "tag ${version} missing (http ${code}) -> build"
+            exit 0
+          fi
+
+          # ...or if it exists but pins an older Ruby, so a Ruby security
+          # release ships without waiting for the next pi release. The pin is
+          # read from the pa.ruby.version label. Images from before the label
+          # existed read as empty, which counts as stale: one rebuild.
+          built_ruby="$(docker buildx imagetools inspect "${IMAGE}:${version}" \
+              --format '{{json (index .Image "linux/amd64")}}' \
+            | jq -r '.config.Labels["pa.ruby.version"] // empty')"
+          if [ "${built_ruby}" = "${ruby}" ]; then
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+            echo "tag ${version} already exists with ruby ${ruby} -> skip"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+            echo "tag ${version} has ruby '${built_ruby:-unknown}', want ${ruby} -> build"
           fi
 
   build:
@@ -119,6 +175,7 @@ jobs:
           # point at a self-hosted copy and skip that stage's ~1GB toolchain.
           build-args: |
             PI_VERSION=${{ needs.check.outputs.pi_version }}
+            PA_RUBY_VERSION=${{ needs.check.outputs.ruby_version }}
             PA_UITAG_MODEL_URL=${{ vars.PA_UITAG_MODEL_URL }}
           tags: davidsiaw/pi-sandbox:latest
           # READ the shared cache, do not WRITE it. Both build steps previously
@@ -148,6 +205,7 @@ jobs:
           push: true
           build-args: |
             PI_VERSION=${{ needs.check.outputs.pi_version }}
+            PA_RUBY_VERSION=${{ needs.check.outputs.ruby_version }}
             PA_UITAG_MODEL_URL=${{ vars.PA_UITAG_MODEL_URL }}
           tags: |
             davidsiaw/pi-sandbox:latest

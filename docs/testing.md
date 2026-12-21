@@ -37,12 +37,12 @@ cache volume, exercising the real runtime path a user would hit.
 | pdftoppm on PATH (poppler-utils) | `pdf_render` can rasterise scanned PDF pages for `inspect_image`; without it scanned PDFs are unreadable |
 | no implicit auto-install on shim call | a bare `ruby`/etc call for a missing version does NOT trigger an install |
 | uninstalled .ruby-version stayed uninstalled | `installs/ruby` is still empty afterwards (checks the directory, not `mise ls`, which also lists merely-requested versions) |
-| ruby 3.4 pinned as system default | `/etc/mise/config.toml` pins a default that survives restarts |
+| ruby 4.0 pinned as system default | `/etc/mise/config.toml` pins a default that survives restarts |
 | default comes from baked /etc/mise/config.toml | the pin is read from the image, not from the wiped `~/.config` |
 | mise shims on PATH in a login shell | `mise activate` stripped them, leaving pi's children with no runtimes |
 | mise shims are FIRST on PATH (beat /usr/bin) | ordering is load-bearing: appended instead of prepended, `mise use -g node@20` silently returns the system v22 |
 | .ruby-version is honored | mise ignores idiomatic version files by default, which would let the pinned default silently override a project's own version |
-| system default resolves to a 3.4.x | the pin actually resolves, not just parses. Run under `MISE_OFFLINE=1` on purpose: expanding the partial pin `"3.4"` otherwise needs the ruby-build definition list, which mise caches in the **ephemeral** home and so refetches every container — and when GitHub rate-limits that fetch, `mise current ruby` prints an empty stdout with exit 0 and the check fails for reasons unrelated to the image. Offline it answers from config alone (`3.4` cold, `3.4.7` warm), which is all this test needs |
+| system default resolves to a 4.0.x | the pin actually resolves, not just parses. Run under `MISE_OFFLINE=1` on purpose: the pin is exact now, but a local build may still pass a partial one, and expanding that needs the ruby-build definition list, which mise caches in the **ephemeral** home and so refetches every container — and when GitHub rate-limits that fetch, `mise current ruby` prints an empty stdout with exit 0 and the check fails for reasons unrelated to the image. Offline it answers from config alone (the pin itself, e.g. `4.0.10`), which is all this test needs |
 | mise installs node@20 on demand (explicit) | explicit `mise use` install works as the uid |
 | pi resolves to system node | `which pi` → `/usr/bin/pi` (not a mise shim) |
 | pi still runs after node switch | pi is unaffected by mise Node changes |

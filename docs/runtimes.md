@@ -18,7 +18,7 @@ mise install python@3.12
 
 ## Ruby is ready out of the box
 
-Ruby **3.4** is the sandbox default. `ruby`, `gem` and `bundle` work with no
+Ruby **4.0** (the newest 4.0.x patch release) is the sandbox default. `ruby`, `gem` and `bundle` work with no
 setup, no `mise use`, and no PATH fiddling.
 
 The pin lives in a system-wide config baked into the image:
@@ -26,13 +26,25 @@ The pin lives in a system-wide config baked into the image:
 ```toml
 # /etc/mise/config.toml
 [tools]
-ruby = "3.4"
+ruby = "4.0.10"
 ```
 
 It is written by `install-mise.sh` and the version is settable at build time
-with the `PA_RUBY_VERSION` build arg. `"3.4"` is a *partial* version on purpose:
-mise resolves it to the newest installed `3.4.x`, so a cache volume that later
-builds 3.4.11 starts using it without rebuilding the image.
+with the `PA_RUBY_VERSION` build arg. It is an *exact* version on purpose. A
+partial `"4.0"` means "the newest 4.0.x **already installed** in the cache
+volume", so a volume that only ever installed 4.0.7 would keep running 4.0.7
+after a security release, with nothing to tell you.
+
+You don't bump it by hand. The scheduled CI build looks up the newest 4.0.x
+that has prebuilts for both arches and builds with that, even when pi itself
+hasn't changed (see [building.md](building.md#the-check-job)). The default in
+the `Dockerfile` is only what a local `build.sh` uses. Moving to a new minor
+(4.1) *is* by hand: `RUBY_SERIES` in the workflow, the `Dockerfile` default, and
+the `^4\.0` checks in `smoketest.sh`.
+
+After a bump, an existing cache volume reports the new version as not installed
+until `mise install ruby` fetches it (seconds). That's the point: you get told,
+rather than quietly kept on the old patch.
 
 ### Why not `mise use -g`
 
@@ -45,7 +57,7 @@ three candidate locations for a default and two of them silently lose it:
 | anything under `$MISE_DATA_DIR` | **Shadowed.** The cache volume mounts over `/home/agent/.local/share/mise`. |
 | `/etc/mise/config.toml` | **Survives.** Root-owned, baked into the image, outside both. |
 
-So an agent could run `mise use -g ruby@3.4.10`, use it happily, and find the
+So an agent could run `mise use -g ruby@4.0.10`, use it happily, and find the
 setting gone in the next session — while the installed Ruby was still sitting in
 the volume. The shim then reported `No version is set for shim: ruby`, which
 reads like a broken install rather than a missing one-line default.
@@ -62,7 +74,7 @@ default (only `.mise.toml` and `.tool-versions` are read).
 
 That was harmless while nothing was pinned — an unconfigured `ruby` was just an
 error. Combined with a default it becomes a trap: a repo pinning 3.3.5 in
-`.ruby-version` would silently run **3.4** instead. Silently-wrong-version is a
+`.ruby-version` would silently run **4.0** instead. Silently-wrong-version is a
 worse failure than the not-installed error it replaced, so the system config
 opts the three back in:
 
@@ -72,7 +84,7 @@ idiomatic_version_file_enable_tools = ["ruby", "node", "python"]
 ```
 
 Verified precedence: in a directory with `.ruby-version` = 3.3.5 the shims
-resolve 3.3.5; outside it, 3.4.
+resolve 3.3.5; outside it, 4.0.
 
 ### On a cache volume that has never installed Ruby
 
@@ -87,11 +99,11 @@ helpful:
 
 ```
 mise ERROR Tool not installed for shim: ruby
-Missing tool version: core:ruby@3.4
+Missing tool version: core:ruby@4.0.10
 Install all missing tools with: mise install
 ```
 
-So "Ruby 3.4 ready to go" is accurate for any volume that has installed Ruby
+So "Ruby 4.0 ready to go" is accurate for any volume that has installed Ruby
 once — the normal case after first use — and costs about seven seconds on one
 that hasn't. `smoketest.sh` always runs against a fresh volume and so reports
 Ruby as not-yet-installed; that is expected, and it asserts the configuration
@@ -149,7 +161,7 @@ MISE_NOT_FOUND_AUTO_INSTALL=false
 ```
 
 So on startup nothing is installed automatically. Calling `ruby`/`python`/`node`
-for an uninstalled version just reports that it is not installed. (Ruby 3.4 is
+for an uninstalled version just reports that it is not installed. (Ruby 4.0 is
 pinned as the default — see above — but the pin is still subject to this rule:
 it selects a version, it never triggers an install.) The agent installs runtimes
 **on demand, explicitly**:
@@ -174,7 +186,7 @@ Everything mise manages sits under a single directory,
 ```
 ~/.local/share/mise/            <- the cache volume mounts here
 ├── installs/                   <- the runtimes themselves
-│   ├── ruby/3.4.10/            <- prebuilt download (~7s)
+│   ├── ruby/4.0.10/            <- prebuilt download (~7s)
 │   ├── python/3.12.x/          <- prebuilt download (~3s)
 │   └── node/20.20.2/           <- prebuilt download (seconds)
 └── shims/                      <- ruby, gem, node, npm, python, pip, ...

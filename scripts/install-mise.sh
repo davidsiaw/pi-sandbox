@@ -2,10 +2,11 @@
 set -euo pipefail
 
 # Default Ruby for the sandbox. Overridable at build time via the
-# PA_RUBY_VERSION build arg. "3.4" is a partial version on purpose: mise
-# resolves it to the newest installed 3.4.x, so a cache volume holding 3.4.11
-# starts using it without a rebuild of this image.
-PA_RUBY_VERSION="${PA_RUBY_VERSION:-3.4}"
+# PA_RUBY_VERSION build arg. Exact, not partial: "4.0" would resolve to the
+# newest 4.0.x already INSTALLED in the cache volume, so a volume holding only
+# an old patch would keep running it. CI bumps this to the newest prebuilt
+# patch release on its own.
+PA_RUBY_VERSION="${PA_RUBY_VERSION:-4.0.10}"
 
 curl -fsSL https://mise.run | MISE_INSTALL_PATH=/usr/local/bin/mise sh
 
@@ -42,7 +43,7 @@ chmod 0755 /usr/local/bin/mise
 #   `.node-version` and `.python-version` are ignored unless a tool is opted in.
 #   That is fine when no default exists (an unconfigured `ruby` is simply an
 #   error), but it turns dangerous the moment a default is pinned: a repo whose
-#   .ruby-version says 3.3.5 would silently get the default 3.4 instead --
+#   .ruby-version says 3.3.5 would silently get the default 4.0 instead --
 #   wrong-version-silently, which is worse than the not-installed error it used
 #   to produce. Opting these three in restores the precedence this repo's docs
 #   already promise. (.mise.toml and .tool-versions are read either way.)

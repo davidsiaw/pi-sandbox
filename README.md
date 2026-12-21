@@ -8,40 +8,63 @@ Run `pa` (pi **a**gent) in any project directory and the agent gets a full-featu
 
 This sandbox runs the **pi coding agent** — an AI pair programmer that actually understands your codebase, browses the web like a human, reads PDFs (even scanned ones), and debugs live pages with you. If you've been using pi, the transition to `pa` is seamless: same agent, same skills and extensions, just a sandboxed workspace that cleans up after itself. If you're new to pi, you're in for a treat.
 
-## What the agent can do for you
+## What the agent can do
 
-### 📄 Read PDFs — even scanned ones
-The agent can map, search, read, and render PDFs. Scanned pages with no text layer get rendered to PNGs and analyzed by a vision model, so specs, docs, and papers are all readable.
+You don't call these yourself. They are tools the agent has, so you just ask it to do things.
 
-### 🖼️ Analyze images with a vision model
-Send screenshots, diagrams, or photos to the agent and it inspects them with a dedicated vision-capable model — great for UI review, layout verification, or reading cropped regions.
+### PDFs
 
-### 🎬 Get information out of videos
-Hand the agent a YouTube (or Vimeo, X, direct `.mp4`) link or a local video file and it downloads it with **yt-dlp**, pulls the transcript from subtitles, and cuts **timestamped contact sheets** and full frames with **ffmpeg** to read with its vision model — so it can tell you what was said *and* what was on screen, with timestamps.
+The agent can map, search, read and render PDFs. Sometimes a PDF is just scanned images with no text layer. In that case it renders those pages to PNG and reads them with a vision model, so old specs and datasheets are fine too.
 
-### 📸 Capture and inspect web pages
-The agent can render any URL in a stealth Chromium (real WebGL GPU, canvas/audio noise to defeat bot detection) and save screenshots. It then **detects UI elements** with pixel-precise bounding boxes, crops to each one, and reads the text — full flow: **screenshot → find elements → crop & read**.
+### Images
 
-### 🕵️ Browse the web past bot blocks
-When sites block headless browsers (reCAPTCHA v3, Cloudflare Turnstile), the agent falls back to **CloakBrowser** — a stealth Chromium with 71 C++ source-level patches. It handles Cloudflare challenges automatically, retries with backoff on rate limits, and scrolls infinite feeds for lazy-loaded content.
+Give it a screenshot, a diagram or a photo and it looks at it. If the model you're using can't see images, it hands them off to one that can.
 
-### 💻 Debug live web pages together with the agent
-Open a page, drive it interactively, and run arbitrary JS (with top-level await) while the agent reads the console output across calls — state persists on `window`. Reproduce "I click this and X happens" bugs by having the agent drive the page while you watch.
+### Videos
 
-### 🛡️ Install anything, safely — no sudo needed
-`pa-apt install jq` resolves dependencies and installs to `~/.local/pa-apt` instantly. No root, no system pollution.
+Give it a YouTube (or Vimeo, X, plain `.mp4`) link or a local file. It downloads it with `yt-dlp`, gets the transcript from the subtitles, and uses `ffmpeg` to make timestamped contact sheets it can read. So it can tell you what was said *and* what was on screen, and when.
 
-### 📊 Know exactly what your agent is spending
-**Token usage tracking** with a `summarize-token-usage.rb` script — see per-session consumption so you always know what your agent is spending.
+### Screenshots
 
-### 📦 Everything a developer needs, preinstalled
-**ripgrep + fd** for instant code search, **DNS fallback** for resilient networking, and build caching that makes every run faster.
+It can render any URL (including `localhost`) in Chromium and screenshot it. Then it can find the UI elements in the screenshot, crop to each one and read it. That's how it checks a layout instead of guessing.
 
-### 🧠 Pick up where you left off
-**Session resume** persists agent state across runs — start a task, come back later, and the agent remembers.
+### Browsing the web
 
-### 🐍 Any language runtime, on demand
-**Ruby 3.4 ready to go**; any version of Ruby / Node / Python installable in seconds via [mise](https://mise.jdx.dev/) — `mise install python@3.12`, done. Runtimes cached in a named volume so fetch-once, reuse-forever.
+Most sites block headless browsers and `curl`, so the agent doesn't use them. It browses with a fingerprint-masked Chromium that waits out Cloudflare challenges and backs off when rate limited. If that still gets blocked it switches to **CloakBrowser**, a Chromium with 71 C++ patches that gets past reCAPTCHA v3 and Turnstile. It can also scroll infinite feeds.
+
+### Debugging a live page
+
+Sometimes you have a bug like "I click this and X happens". In this case the agent opens the page, clicks around, runs JS in it (top-level `await` works) and reads the console as it goes. The page stays open between calls, so anything that errors late still shows up.
+
+### Installing things without sudo
+
+There's no `sudo` in the container, on purpose. When the agent needs a tool it runs
+
+`pa-apt install jq`
+
+which resolves dependencies and unpacks into `~/.local/pa-apt` without root. It's gone when the container exits, like everything else.
+
+### Language runtimes
+
+Ruby 4.0 is ready to go. Other versions of Ruby, Node or Python are prebuilt and take a few seconds through [mise](https://mise.jdx.dev/):
+
+`mise install python@3.12`
+
+If your project has a `.ruby-version` or `.mise.toml`, that wins. Runtimes are kept in a docker volume, so you only fetch each one once.
+
+### Other stuff that is already installed
+
+`ripgrep` and `fd` for searching code, a DNS fallback for when the network is being weird, and a layer cache so rebuilding the image is fast.
+
+### Resuming sessions
+
+Sessions are saved in `.pi-sessions/` in your project, not in the container, so they survive. When pi exits it prints the command to pick up where you left off:
+
+`pa --session <id>`
+
+### Token usage
+
+`summarize-token-usage.rb` (and the `-week` / `-month` versions) tell you how many tokens you've been using, per session.
 
 Published to Docker Hub as **`davidsiaw/pi-sandbox`**
 
