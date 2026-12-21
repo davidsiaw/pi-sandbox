@@ -180,7 +180,11 @@ otherwise appear in `/model` and then 404. `claude-sonnet-4` passes that shape
 test but is not a real API id, so it is denied explicitly.
 
 A model newer than the pi release baked into the image still will not appear:
-rebuild (`PI_VERSION=latest`) to pick up the catalogs.
+rebuild (`PI_VERSION=latest`) to pick up the catalogs. If no pi release has it
+yet, add it to `FALLBACK_MODELS` in `index.ts` (cost/limits from Anthropic's
+models overview). A fallback entry is only used when no catalog has that id,
+and `loadModels` logs which fallbacks are in use. Once that log stops naming
+an entry, delete it.
 
 ## Claude Code version gate
 

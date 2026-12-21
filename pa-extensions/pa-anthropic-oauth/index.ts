@@ -318,6 +318,25 @@ const ANTHROPIC_ID = /^claude-(opus|sonnet|haiku|fable)-\d[\d-]*$/;
  */
 const NOT_ON_ANTHROPIC = new Set(["claude-sonnet-4"]);
 
+/**
+ * Models the API serves but no bundled catalog lists yet. Used ONLY when no
+ * catalog has the id, so pi's own entry takes over once a release ships it --
+ * delete an entry here once `loadModels` stops logging it as a fallback.
+ * Figures from platform.claude.com/docs/en/models/overview; cache rates assume
+ * the usual 0.05x read / 1.25x 5m-write of base input.
+ */
+const FALLBACK_MODELS: ProviderModelConfig[] = [
+  {
+    id: "claude-opus-5-6", // live-checked against the API 2026-12-21
+    name: "Claude Opus 5.6",
+    reasoning: true,
+    input: ["text", "image"],
+    cost: { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+  },
+];
+
 interface CatalogModel {
   id?: string;
   name?: string;
@@ -388,10 +407,18 @@ function loadModels(): ProviderModelConfig[] {
     }
   }
 
+  const fallbacks: string[] = [];
+  for (const m of FALLBACK_MODELS) {
+    if (byId.has(m.id)) continue;
+    byId.set(m.id, m);
+    fallbacks.push(m.id);
+  }
+
   const models = [...byId.values()].sort((a, b) => a.id.localeCompare(b.id));
   log(
     `Loaded ${models.length} models from ${files.length} catalogs` +
-      (borrowed.length ? `; not in ${PRIMARY_CATALOG}: ${borrowed.join(", ")}` : ""),
+      (borrowed.length ? `; not in ${PRIMARY_CATALOG}: ${borrowed.join(", ")}` : "") +
+      (fallbacks.length ? `; from FALLBACK_MODELS: ${fallbacks.join(", ")}` : ""),
   );
   return models;
 }
