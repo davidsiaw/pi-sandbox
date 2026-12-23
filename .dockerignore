@@ -10,3 +10,14 @@
 .pi-sessions/
 *.tsbuildinfo
 .DS_Store
+
+# Local tool state and the separate crun.d checkout. No COPY uses these.
+.cache/
+.pirag/
+crun.d/
+
+# Repo files no COPY uses.
+.github/
+image.png
+smoketest.sh
+summarize-token-usage*.rb
