@@ -325,6 +325,25 @@ challenge, `cType: 'managed'`, new wording "Performing security verification"):
   the fingerprint), and it drops `--enable-automation`, as the official
   cloakbrowser wrapper does. Plain Playwright with `executablePath` is enough;
   the wrapper package is not needed.
+- Click-through human gates (fflogs.com `/human-challenge`: HTTP 200, title
+  "Human Verification", one "I am a human and not a bot" button that POSTs
+  and redirects) are challenges too. `waitOutChallenge` presses the button
+  (`clickHumanButton`: only a visible button whose label says human / not a
+  bot) and waits for the redirect. Before this the gate was returned as if it
+  were the real site.
+- reCAPTCHA v2 checkbox gates (songsterr.com "Quick check", HTTP 429, "Confirm
+  you are human to continue") are challenges too, and hopeless for the same
+  engine. `clickRecaptcha` ticks the checkbox; if Google trusts the browser the
+  page carries on. When it does not, it answers with an image puzzle
+  (measured: CloakBrowser, "select all images with motorcycles"), which is not
+  solved: `waitOutChallenge` gives up as soon as the puzzle shows and the fetch
+  reports **Blocked**. Before this the DOM dump returned the gate with
+  `Blocked: false`.
+  The BLOCKED note (`BLOCKED_NEXT_STEP`) scopes the verdict to that one URL
+  (the gate's "unusual traffic from your network" is stock text, not proof the
+  user's IP is flagged, and an agent that read it that way stopped fetching
+  unrelated URLs) and tells the agent to hand the URL to the user to click
+  through.
 
 Tier 3 renders from a live page, so it uses the same DOM-walk markdown as
 tier 1, and `extract` is re-run on it instead of being dropped. Cost: icy-veins

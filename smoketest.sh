@@ -975,7 +975,7 @@ run 'n=$(grep -c page_console /opt/pa/skills/pa-console/SKILL.md 2>/dev/null || 
 # `rspec` skill before touching a spec. If the skill is not baked (or its name
 # drifts from what APPEND_SYSTEM says), that line points at nothing and the
 # agent silently falls back to let/before/context.
-run 'grep -q "^name: rspec$" /opt/pa/skills/rspec/SKILL.md && grep -q ".rspec. 技" /opt/pa/APPEND_SYSTEM.base.md && echo RSPEC_SKILL_OK' | grep -q RSPEC_SKILL_OK \
+run 'grep -q "^name: rspec$" /opt/pa/skills/rspec/SKILL.md && grep -q "the .rspec. skill" /opt/pa/APPEND_SYSTEM.base.md && echo RSPEC_SKILL_OK' | grep -q RSPEC_SKILL_OK \
   && pass "rspec skill baked and referenced by APPEND_SYSTEM" \
   || fail "rspec skill missing, or APPEND_SYSTEM no longer points at it"
 
@@ -1206,8 +1206,8 @@ out="$(docker run --rm --user "${UID_TEST}:${UID_TEST}" \
   -v "$(pwd)/pa-context/APPEND_SYSTEM.base.md:/opt/pa/APPEND_SYSTEM.host.md:ro" \
   "$IMAGE_TAG" bash -lc '
     t="$HOME/.pi/agent/APPEND_SYSTEM.md"
-    head -1 "$t" | grep -q "沙盒之境" && echo HOST_FIRST
-    grep -c "沙盒之境" "$t"
+    head -1 "$t" | grep -qx "## pa sandbox" && echo HOST_FIRST
+    grep -cx "## pa sandbox" "$t"
   ' 2>&1)"
 echo "$out" | grep -q HOST_FIRST && pass "host append is merged first" || fail "host append not merged first"
 echo "$out" | grep -q '^2$' && pass "host + base both present in merge" || fail "merge did not include both parts"

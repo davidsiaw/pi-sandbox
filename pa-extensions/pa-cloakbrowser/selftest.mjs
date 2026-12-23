@@ -180,7 +180,7 @@ const C = await import(join(here, "..", "_shared", "cache.ts"));
 	check("index.ts detects challenge/CAPTCHA pages", /looksChallenge\(titleOf\(raw\), readable\)/.test(src));
 	check("a blocked page is reported as an error", /isError: blocked/.test(src));
 	check("detection reads the RENDERED text, never raw markup", /const readable = format === "html" \? htmlToText\(raw\) : result;/.test(src));
-	check("blocked text says cloak is the last resort, not to retry", /nothing further to/.test(src) && /different source/.test(src));
+	check("blocked text says cloak is the last resort, not to retry", /nothing further to/.test(src) && /BLOCKED_NEXT_STEP/.test(src));
 	check("spawn logic is shared with pa-yousoro-browse", /from "\.\.\/_shared\/cloak\.ts"/.test(src));
 
 	// REGRESSION: cloak_browse built its own argv and passed --humanize only when

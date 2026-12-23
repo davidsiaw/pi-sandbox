@@ -389,6 +389,18 @@ try {
 	check("escalated status is attributed, not left contradictory", /CloakBrowser reports none; yousoro saw/.test(idx));
 	check("stale extract list is dropped after escalation", /result\.extracted = undefined;/.test(idx));
 	check("blocked+escalate tells the agent to stop retrying", /Do not retry either one/.test(idx));
+	{
+		// A gate's "unusual traffic from your network" once made the agent decide
+		// the user's IP was flagged and stop fetching unrelated URLs. The blocked
+		// note must scope the verdict to the URL and hand the page to the user.
+		const S0 = await import(join(here, "..", "_shared", "stealth.ts"));
+		check(
+			"blocked note scopes the verdict to this URL, not the user's IP",
+			/THIS URL only/.test(S0.BLOCKED_NEXT_STEP) && /not evidence/.test(S0.BLOCKED_NEXT_STEP) && /keep fetching other URLs/.test(S0.BLOCKED_NEXT_STEP),
+		);
+		check("blocked note hands the URL to the user to click through", /give the user the URL/.test(S0.BLOCKED_NEXT_STEP));
+		check("both blocked branches use the shared note", (idx.match(/BLOCKED_NEXT_STEP/g) || []).length >= 3);
+	}
 	check("blocked+no-escalate names cloak_browse explicitly", /retry this URL with the cloak_browse tool/.test(idx));
 	check("attempts counter is clamped (loop runs one past)", /Math\.min\(attempt, opts\.maxAttempts\)/.test(idx));
 
@@ -479,6 +491,82 @@ check(
 	await tpage.evaluate(() => { document.body.innerHTML = "<p>no widget</p>"; });
 	check("clickTurnstile does nothing on a page with no widget", (await S.clickTurnstile(tpage)) === false);
 	await tctx.close();
+}
+
+// --- (5b) Click-through human gates (fflogs.com /human-challenge) -----------
+// HTTP 200, one form, one "I am a human and not a bot" button that POSTs and
+// redirects to the real page. It used to be reported as the real site. Fake it
+// with a routed form POST; no network.
+check(
+	"looksChallenge true on fflogs' click-through human gate",
+	H.looksChallenge("Human Verification", "One Quick Check\nPlease confirm that you are a human and not a bot to continue browsing this site.\nI am a human and not a bot"),
+);
+{
+	const hctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+	const hpage = await hctx.newPage();
+	let posted = false;
+	await hpage.route("https://gate.test/**", (r) => {
+		if (r.request().method() === "POST") {
+			// The real gate answers 302 -> the page; a routed 302 on a POST
+			// navigation ends in chrome-error://, so answer with the page directly.
+			posted = true;
+			return r.fulfill({ contentType: "text/html", body: "<title>Real</title><p>REAL CONTENT</p><button>Sign in</button>" });
+		}
+		return r.fulfill({
+			contentType: "text/html",
+			body:
+				"<title>Human Verification</title><body><h1>One Quick Check</h1>" +
+				"<p>Please confirm that you are a human and not a bot to continue browsing this site.</p>" +
+				'<form method="post" action="https://gate.test/human-challenge"><button type="submit">I am a human and not a bot</button></form></body>',
+		});
+	});
+	await hpage.goto("https://gate.test/", { waitUntil: "load" });
+	const logs = [];
+	const after = await S.waitOutChallenge(hpage, 10000, (m) => logs.push(m), 8000);
+	check("waitOutChallenge presses the human-check button and lands on the real page", posted && after.includes("REAL CONTENT"), after);
+	check("the human-check click is reported in progress", logs.includes("Clicked the human-check button."), JSON.stringify(logs));
+	check("clickHumanButton leaves an ordinary page's buttons alone", (await S.clickHumanButton(hpage)) === false);
+	await hctx.close();
+}
+
+// --- (5c) reCAPTCHA v2 checkbox gate (songsterr "Quick check", HTTP 429) -----
+// It used to come back from the DOM dump as Blocked: false. A trusted click
+// ticks the box and the page carries on; an image puzzle means give up now.
+const SONGSTERR = "We see unusual traffic from your network. Confirm you are human to continue.";
+check("looksChallenge true on songsterr's reCAPTCHA gate", H.looksChallenge("Quick check", SONGSTERR));
+check("songsterr's gate is hopeless for the same engine (IP verdict)", H.looksHopeless(SONGSTERR));
+{
+	const rctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+	const rpage = await rctx.newPage();
+	// Fake anchor: ticking posts "pass" (trusted) or opens the fake bframe (puzzle).
+	await rpage.route("https://www.google.com/recaptcha/api2/anchor**", (r) =>
+		r.fulfill({
+			contentType: "text/html",
+			body:
+				'<body style="margin:0"><div id="recaptcha-anchor" role="checkbox" aria-checked="false" style="width:28px;height:28px;margin:20px" ' +
+				"onclick=\"parent.postMessage(location.hash.slice(1), '*')\"></div></body>",
+		}),
+	);
+	await rpage.route("https://www.google.com/recaptcha/api2/bframe**", (r) => r.fulfill({ contentType: "text/html", body: "<p>motorcycles</p>" }));
+	const gate = (mode) =>
+		"<title>Quick check</title><body><h1>Quick check</h1><p>" + SONGSTERR + "</p>" +
+		`<iframe src="https://www.google.com/recaptcha/api2/anchor?k=x#${mode}" style="width:304px;height:78px;border:0"></iframe>` +
+		"<script>addEventListener('message', (e) => { if (e.data === 'pass') { document.title = 'Tab'; document.body.innerHTML = '<p>REAL TAB</p>'; } " +
+		"else { const f = document.createElement('iframe'); f.src = 'https://www.google.com/recaptcha/api2/bframe?k=x'; f.style = 'width:400px;height:580px'; document.body.appendChild(f); } });</script></body>";
+	await rpage.route("https://rc.test/**", (r) => r.fulfill({ contentType: "text/html", body: gate(r.request().url().endsWith("/puzzle") ? "puzzle" : "pass") }));
+
+	await rpage.goto("https://rc.test/", { waitUntil: "load" });
+	const logs = [];
+	const after = await S.waitOutChallenge(rpage, 10000, (m) => logs.push(m));
+	check("waitOutChallenge ticks a trusted reCAPTCHA checkbox and clears", after.includes("REAL TAB"), after);
+	check("the reCAPTCHA click is reported in progress", logs.includes("Clicked the reCAPTCHA checkbox."), JSON.stringify(logs));
+
+	await rpage.goto("https://rc.test/puzzle", { waitUntil: "load" });
+	const t0 = Date.now();
+	const stuck = await S.waitOutChallenge(rpage, 20000, () => {});
+	const took = Date.now() - t0;
+	check("an image puzzle ends the wait at once instead of running out 20s", took < 6000 && H.looksChallenge("", stuck), `${took}ms`);
+	await rctx.close();
 }
 
 // Tier 3: live CloakBrowser, only on a CHALLENGE (yousoro's, or the DOM dump's),

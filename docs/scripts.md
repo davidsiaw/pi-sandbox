@@ -437,5 +437,5 @@ Notable check internals:
   `mise ls` output instead does not work: it also lists versions that are merely
   *requested* by config, so a version that was never installed appears there.
 - The merge checks use the baked base file itself as a stand-in host append; the
-  sentinel string `沙盒之境` (the first heading) proves host content leads, and a
+  sentinel line `## pa sandbox` (the first heading) proves host content leads, and a
   count of 2 proves both host and base are present.

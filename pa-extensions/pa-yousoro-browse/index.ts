@@ -59,6 +59,7 @@ import { domToMarkdown } from "./markdown.ts";
 import {
 	type Chromium,
 	type VirtualDisplay,
+	BLOCKED_NEXT_STEP,
 	chromeMajor,
 	ensureDisplay,
 	humanize,
@@ -773,12 +774,12 @@ export default function paYousoroBrowseExtension(pi: ExtensionAPI) {
 				parts.push(
 					cloakTried
 						? "\n--- BLOCKED ---\nBoth yousoro_browse and CloakBrowser failed on this " +
-							"URL. Do not retry either one: find another source for the same " +
-							"information, or tell the user this site cannot be read from here."
+							"URL. Do not retry either one. " +
+							BLOCKED_NEXT_STEP
 						: escalate
 							? "\n--- BLOCKED ---\nyousoro_browse failed on this URL and CloakBrowser is " +
-								"not installed, so nothing stronger exists here: find another source, " +
-								"or tell the user this site cannot be read from here."
+								"not installed, so nothing stronger exists here. " +
+								BLOCKED_NEXT_STEP
 							: "\n--- BLOCKED ---\nNext step: retry this URL with the cloak_browse tool " +
 								"(stealth Chromium with C++ patches; defeats reCAPTCHA v3 and " +
 								`behavioural detection that this tool cannot). cloak_browse url="${requestedUrl}"`,

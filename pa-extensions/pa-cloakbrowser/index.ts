@@ -48,7 +48,7 @@ import {
 } from "../_shared/cache.ts";
 import { cloakDumpDom, cloakFetchLive, CLOAKBROWSER_BINARY, cloakAvailable, runCloak, titleOf } from "../_shared/cloak.ts";
 import { htmlToMarkdown, htmlToText } from "../_shared/html-to-markdown.ts";
-import { loadChromium, looksBlocked, looksChallenge } from "../_shared/stealth.ts";
+import { BLOCKED_NEXT_STEP, loadChromium, looksBlocked, looksChallenge } from "../_shared/stealth.ts";
 
 const DEFAULT_MAX_CHARS = 8000;
 
@@ -247,8 +247,8 @@ export default function paCloakbrowserExtension(pi: ExtensionAPI) {
             liveNote +
             "CloakBrowser " +
             "is the strongest fetcher in this sandbox, so there is nothing further to " +
-            "escalate to: try a different source for the same information, or tell the " +
-            "user the site cannot be read from here.",
+            "escalate to. " +
+            BLOCKED_NEXT_STEP,
         );
       }
 

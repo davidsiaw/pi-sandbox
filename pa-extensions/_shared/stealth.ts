@@ -473,6 +473,9 @@ export const HOPELESS_MARKERS = [
 	"enter the characters seen in the image",
 	"please solve the challenge",
 	"client challenge",
+	// songsterr's reCAPTCHA gate, served with a 429: the same engine gets the
+	// same page again, so do not back off and retry. Escalation still runs.
+	"confirm you are human to continue",
 ];
 
 // Visible-text based, like the others. A block already detected by looksBlocked
@@ -506,6 +509,19 @@ export const CHALLENGE_MARKERS = [
 	"verifying you are human",
 	"needs to review the security of your connection",
 	"attention required! | cloudflare",
+	// Click-through "are you human?" gates: a plain form with one button and no
+	// puzzle (fflogs.com /human-challenge: "One Quick Check ... I am a human and
+	// not a bot", served as HTTP 200). Waiting never clears these -- the button
+	// has to be pressed -- so waitOutChallenge clicks it (clickHumanButton).
+	// Before these markers the gate was reported as a successful fetch of the
+	// real site.
+	"i am a human and not a bot",
+	"confirm that you are a human",
+	// reCAPTCHA v2 checkbox gate (songsterr.com "Quick check": "We see unusual
+	// traffic from your network. Confirm you are human to continue."). A click on
+	// the checkbox passes when Google trusts the browser (clickRecaptcha); an
+	// image puzzle means it did not, and the wait runs out as a block.
+	"confirm you are human to continue",
 ];
 
 // title + VISIBLE text only (not raw HTML) — see note above.
@@ -521,6 +537,19 @@ export function looksBlocked(status: number | null, visibleText: string): boolea
 	const lower = visibleText.toLowerCase();
 	return BLOCK_MARKERS.some((m) => lower.includes(m));
 }
+
+// What the agent is told to do once a URL is blocked for good, shared by
+// yousoro_browse and cloak_browse. Two failure modes it guards against: a gate
+// saying "unusual traffic from your network" led the agent to conclude the
+// user's IP was flagged and stop fetching unrelated URLs; and the page was
+// abandoned when the user could simply open it and pass the check themselves.
+export const BLOCKED_NEXT_STEP =
+	"This verdict is about THIS URL only. Wording on a check page such as " +
+	'"unusual traffic from your network" is the site\'s stock text, not evidence ' +
+	"that the user's network or IP is blocked: keep fetching other URLs, this " +
+	"site's included, as normal. If this page's content is needed, give the user " +
+	"the URL and ask them to open it in their own browser, pass the check, and " +
+	"paste back what is needed; otherwise use a different source.";
 
 // Read the page's visible text (what a human sees), used for all block/challenge
 // detection. Falls back to "" if the body isn't ready.
@@ -568,6 +597,77 @@ export async function clickTurnstile(
 	return false;
 }
 
+// Click a reCAPTCHA v2 "I'm not a robot" checkbox if one is on the page.
+// Returns true if it clicked. Unlike Turnstile, the anchor iframe's document is
+// reachable as a Playwright frame, so the checkbox is clicked by selector. If
+// Google trusts the browser the box ticks and the page's callback carries on
+// (songsterr verifies and reloads); otherwise an image puzzle appears, which
+// nothing here solves.
+export async function clickRecaptcha(
+	// biome-ignore lint/suspicious/noExplicitAny: playwright page
+	page: any,
+): Promise<boolean> {
+	for (const frame of page.frames()) {
+		if (!/\/recaptcha\/(api2|enterprise)\/anchor/.test(frame.url())) continue;
+		try {
+			const box = frame.locator("#recaptcha-anchor");
+			if ((await box.getAttribute("aria-checked")) === "true") continue;
+			await box.click({ timeout: 3000 });
+			return true;
+		} catch {
+			// Not rendered yet, or detached; try again next round.
+		}
+	}
+	return false;
+}
+
+// Is a reCAPTCHA image puzzle showing? That is Google declining the checkbox
+// click (songsterr: "Select all images with motorcycles").
+// Nothing here solves it, so waiting longer is dead time.
+export async function recaptchaPuzzleShown(
+	// biome-ignore lint/suspicious/noExplicitAny: playwright page
+	page: any,
+): Promise<boolean> {
+	for (const frame of page.frames()) {
+		if (!/\/recaptcha\/(api2|enterprise)\/bframe/.test(frame.url())) continue;
+		try {
+			const box = await (await frame.frameElement()).boundingBox();
+			if (box && box.width > 100 && box.height > 100) return true;
+		} catch {
+			// Detached; not showing.
+		}
+	}
+	return false;
+}
+
+// Click the button on a click-through human-check gate (see the last
+// CHALLENGE_MARKERS). Returns true if it clicked. Only a visible button whose
+// own label says human / not a bot is pressed, so an ordinary page's buttons
+// are never touched. A real mouse click (not form.submit()) so the page sees an
+// input event; the gate POSTs and redirects, so wait for that navigation to
+// land before the caller reads title/text (reading mid-navigation throws).
+export async function clickHumanButton(
+	// biome-ignore lint/suspicious/noExplicitAny: playwright page
+	page: any,
+): Promise<boolean> {
+	try {
+		const btn = page
+			.locator("button, input[type=submit], input[type=button], [role=button]")
+			.filter({ hasText: /\bhuman\b|not a (ro)?bot/i })
+			.or(page.locator("input[type=submit], input[type=button]").and(page.locator("[value*='human' i]")))
+			.first();
+		if (!(await btn.isVisible())) return false;
+		const box = await btn.boundingBox();
+		if (!box) return false;
+		const nav = page.waitForNavigation({ waitUntil: "load", timeout: 15000 }).catch(() => {});
+		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+		await nav;
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 // Wait for a Cloudflare-style interstitial to clear. The challenge page runs JS
 // then navigates to the real content; poll until the visible challenge text is
 // gone (or timeout). Clicks a Turnstile checkbox when one appears. Returns the final visible text once cleared, or the last
@@ -598,11 +698,25 @@ export async function waitOutChallenge(
 			onProgress("Turnstile did not clear after the click; giving up on this engine.");
 			break;
 		}
-		onProgress(`Cloudflare challenge detected; waiting for it to clear (${waited}ms)...`);
-		if (clicks < 2 && Date.now() - lastClickAt > 8000 && (await clickTurnstile(page))) {
-			clicks++;
-			lastClickAt = Date.now();
-			onProgress("Clicked the Turnstile checkbox.");
+		if (clicks > 0 && (await recaptchaPuzzleShown(page))) {
+			onProgress("reCAPTCHA answered the click with an image puzzle; giving up.");
+			break;
+		}
+		onProgress(`Challenge detected; waiting for it to clear (${waited}ms)...`);
+		if (clicks < 2 && Date.now() - lastClickAt > 8000) {
+			if (await clickTurnstile(page)) {
+				clicks++;
+				lastClickAt = Date.now();
+				onProgress("Clicked the Turnstile checkbox.");
+			} else if (await clickRecaptcha(page)) {
+				clicks++;
+				lastClickAt = Date.now();
+				onProgress("Clicked the reCAPTCHA checkbox.");
+			} else if (await clickHumanButton(page)) {
+				clicks++;
+				lastClickAt = Date.now();
+				onProgress("Clicked the human-check button.");
+			}
 		}
 		try {
 			// Wait until the visible interstitial text/title disappears (redirect to

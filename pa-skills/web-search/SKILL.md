@@ -46,303 +46,260 @@ auto_load: true
 
 # web-search
 
-（此言雖文言，然答用戶當以用戶所用之語。）
+(Answer the user in the user's language.)
 
-於 pa 匣中穩健研網。匣之 IP 遭 Reddit、Cloudflare 之站、搜索引擎以裸 headless 覽器擋，
-故**恆用 `yousoro_browse` 具**（出 `pa-yousoro-browse` 延），勿用臨時 Playwright 或 `curl`。
+Robust web research from the pa sandbox. Reddit, Cloudflare sites and search engines block the sandbox IP on a bare headless browser, so **always use the `yousoro_browse` tool** (`pa-yousoro-browse` extension), never ad-hoc Playwright or `curl`.
 
-## 綱：集鏈，followed 善者
+## Overview: harvest links, follow the good ones
 
-單頁鮮含全答。勝之環：
+One page rarely has the whole answer. Loop:
 
-1. **取**頁（及其文）。
-2. **集鏈**為 `(錨字, 絕對 URL)` 對。
-3. **評**鏈，視錨字／URL 對目標之望。
-4. **循**首數者，跳數有界，至答現。
+1. **Fetch** a page (+ text).
+2. **Harvest links** as `(anchor text, absolute URL)` pairs.
+3. **Score** links by how promising anchor/URL look for the goal.
+4. **Follow** the top few, bounded hops, until the answer appears.
 
-錨字乃決下往何處之至要之信。勿盲循裸 URL——先讀其字。
+Anchor text is the key signal for where to go next. Don't blindly follow bare URLs; read the text first.
 
-## yousoro_browse 具
+## yousoro_browse
 
-要參：
+Key params:
 
-- `url`——所取之頁（http／https）。
-- `extract`——CSS selector；返每中者之 innerText。
-- `extract_attr`——每中者亦返之屬性。**以 `"href"` 配 `extract="a"` 集鏈**（返解析之絕對 URL）。
-- `scroll` ／ `scroll_wait_ms`——為懶載／無限捲之 feed（Reddit、Twitter 鏡）捲之。feed 始以 `scroll=5`。
-- `wait_ms`——JS 重之頁多候（試 `3000`+）。
-- `max_attempts`——遭擋則退避重試（默 **2**：一退避而已，即升 cloak；勿改）。
-- `max_chars`——內聯頁文之預算（默 8000）。`max_items`——內聯 `extract` 列之預算（默 50）。
-- `format`——`"markdown"`（默）／`"text"`／`"html"`。見下。
+- `url`: page to fetch (http/https).
+- `extract`: CSS selector; returns innerText of each match.
+- `extract_attr`: attribute also returned per match. **`"href"` + `extract="a"` = harvest links** (resolved absolute URLs).
+- `scroll` / `scroll_wait_ms`: scroll lazy/infinite feeds (Reddit, Twitter mirrors). Start feeds at `scroll=5`.
+- `wait_ms`: wait longer on JS-heavy pages (`3000`+).
+- `max_attempts`: backoff retries when blocked (default **2**: one backoff, then escalate to cloak; don't change).
+- `max_chars`: inline page-text budget (default 8000). `max_items`: inline `extract` list budget (default 50).
+- `format`: `"markdown"` (default) / `"text"` / `"html"`. Below.
 
-### `format="markdown"`（默）：連鏈之徑亦存
+### `format="markdown"` (default): keeps link targets
 
-`"text"` 乃 `innerText`，平而無構：標題、列之層、**及每一鏈之 URL** 皆失。
-故見鏈而不知其所往，須再以 `extract="a" extract_attr="href"` 取之，一頁而兩取——
-此所以不復為默也。
+`"text"` = `innerText`, flat: headings, list nesting and **every link URL** lost. You see a link but not where it goes, and must refetch with `extract="a" extract_attr="href"`: two fetches per page. Hence not the default.
 
-`"markdown"` 則存標題、列（含嵌套）、表、碼塊、引文，而鏈作 `[文](絕對 URL)`。
-隱而不見者（`display:none` 之圖、cookie 幅）自去。同頁之錨縮為 `#frag`。
+`"markdown"` keeps headings, lists (nested), tables, code blocks, quotes; links as `[text](absolute URL)`. Hidden stuff (`display:none` images, cookie banners) dropped. Same-page anchors → `#frag`.
 
-**其費幾何**：同一維基頁，`text` 四萬一千字，`markdown` 八萬六千字（含 639 鏈）。
-然**內聯之費不增**——預覽恆以 `max_chars` 為限，`markdown` 不過於同一預算中載更多之訊耳；
-餘者落於檔，檔不費脈。故默取 `markdown`。唯欲純文無標記者，取 `"text"`。
+**Cost**: same wiki page, `text` 41k chars, `markdown` 86k (639 links). But **inline cost is the same**: the preview is always capped by `max_chars`; markdown packs more info into the same budget; the rest goes to the file, and the file costs no context. Use `"text"` only for plain text with no markup.
 
-**既得 markdown，勿再以 `extract="a"` 重取一遍以求其鏈**——鏈已在文中。
+**Have markdown? Don't refetch with `extract="a"` for links**: they're already in the text.
 
-### 全文入檔，預覽而已（每取二檔）
+### Full text in files, preview returned (two files per fetch)
 
-每一取，必書**二檔**於 `/tmp`，而告其二徑；所返者不過預覽：
+Every fetch writes **two files** to `/tmp` and reports both paths; the return is only a preview:
 
 ```
-/tmp/pa-browse-<host>-<ts>-<rand>.txt    所渲之全文（＋ extract 之列）
-/tmp/pa-browse-<host>-<ts>-<rand>.html   原始 DOM，如取之貌
+/tmp/pa-browse-<host>-<ts>-<rand>.txt    full rendered text (+ extract list)
+/tmp/pa-browse-<host>-<ts>-<rand>.html   raw DOM as fetched
 ```
 
-二者同幹而異尾。此即「讀頁之 curl」之意：默予汝可讀者，而原始之標記猶存於盤。
+Same stem. Readable by default, raw markup still on disk.
 
-- 截斷自首而計，故**頁之尾唯存於檔**。報中明列兩段之行數，
-  可徑以 `read path="<其徑>" offset=<n>` 跳至尾，或 `rg -n "pattern" "<其徑>"` 搜之。
-- **疑其渲染有漏者**（表、表單、應有之值不見），**讀其 `.html`**，
-  勿以 `format="html"` 重取——同一之位元，而省一請求。
-- 鏈列存為 **TSV**（`text<TAB>href`，一行一筆），宜 `rg`、`cut`。
-- 與 pi 之 `bash` 具同理（其溢出入 `/tmp/pi-bash-*.log`）。檔隨匣而滋。
+- Truncation is from the top, so **the page tail is only in the file**. The report lists line ranges of both parts: jump to the tail with `read path="<path>" offset=<n>`, or search with `rg -n "pattern" "<path>"`.
+- **Rendering missed something** (tables, forms, an expected value)? **Read the `.html`**, don't refetch with `format="html"`: same bytes, one request fewer.
+- Link lists saved as **TSV** (`text<TAB>href`, one per line), good for `rg`, `cut`.
+- Same as pi's `bash` tool (overflow to `/tmp/pi-bash-*.log`). Files pile up for the sandbox's life.
 
-**故見「truncated」勿忙提高 `max_chars` 重取——其文既在檔中，讀之即得。**
+**See "truncated"? Don't raise `max_chars` and refetch: the text is already in the file; read it.**
 
-### 遭擋則自升 CloakBrowser（勿自報失敗）
+### Blocked → auto-escalates to CloakBrowser (don't report failure yourself)
 
-具已掩自動化指紋、重試瞬擋；**若終仍遭擋，其自以 CloakBrowser 再取一過**，
-得則返其文，而於首行明告 `Engine: cloakbrowser (yousoro was blocked; escalated automatically)`。
-故：
+The tool masks automation fingerprints and retries transient blocks; **if still blocked, it refetches with CloakBrowser itself**, and on success says so on the first line: `Engine: cloakbrowser (yousoro was blocked; escalated automatically)`. So:
 
-- **不必汝手召 `cloak_browse`**——`yousoro_browse` 已自為之。
-- 升有三級：`yousoro` → `cloakbrowser`（`--dump-dom`）→ `cloakbrowser-live`（活驅之，候 Cloudflare 之驗，自點 Turnstile 之框）。見 `Engine: cloakbrowser-live` 者，乃第三級所得，其文可信，`extract` 亦已重取於其頁。
-- 若其報 `Blocked: true` **於自升之後**，乃二引擎皆敗，是真不得過也：
-  **另尋一源，勿捶之，亦勿重試同一具**。
-- 唯設 `escalate=false` 者不自升；其時報中明言「Next step: cloak_browse url=...」，
-  當即從之，勿以「此站遭擋」覆命於用戶。
-- 凡以他法取頁而遭 403／429／503 或 CAPTCHA 者（非經 `yousoro_browse`），
-  **即以 `cloak_browse` 試同一 URL**，然後乃言不得。
+- **No need to call `cloak_browse` by hand**: `yousoro_browse` already did.
+- Three tiers: `yousoro` → `cloakbrowser` (`--dump-dom`) → `cloakbrowser-live` (driven live: waits out Cloudflare, clicks Turnstile / reCAPTCHA checkbox / "I am human" button). `Engine: cloakbrowser-live` = tier 3 result; text is trustworthy, `extract` was re-run on that page.
+- `Blocked: true` **after escalation** = both engines failed; really can't get through: **don't hammer it, don't retry the same tool**.
+- **A block is about this one URL, not the user's network/IP.** Check-page wording like "unusual traffic from your network" or "Confirm you are human" is the site's stock text, not evidence the user's IP is blocked. **Don't avoid other URLs because of it**: other pages on the same site, and other sites, fetch as normal.
+- **Human puzzle** (image CAPTCHA like "select all images with …", or a reCAPTCHA box that won't pass): the tool doesn't solve it; don't try. If this page's content is needed, **give the user the URL**: ask them to open it in their own browser, pass the check, and paste back what's needed. If another source can answer, use that.
+- Only with `escalate=false` is there no escalation; the report then says "Next step: cloak_browse url=...": do it, don't report "site blocked" to the user.
+- Page fetched some other way (not `yousoro_browse`) got 403/429/503 or a CAPTCHA? **Try `cloak_browse` on the same URL** before saying it can't be read.
 
-### 集一頁之鏈
+### Harvest a page's links
 
 ```
 yousoro_browse url="https://example.com/topic" extract="a" extract_attr="href"
 ```
 
-得 `text` + `[href] URL` 之號列。此汝之候選集也。
+Returns a numbered `text` + `[href] URL` list: your candidate set.
 
-欲窄至真內容鏈，知內容區則擇之（如 `article a`、`main a`、`h2 a`、`.post a`），
-先斬 nav／footer／login 之雜，後評。
+To narrow to real content links, pick the content area if known (`article a`, `main a`, `h2 a`, `.post a`): cuts nav/footer/login noise before scoring.
 
-## screenshot_url 具（觀其貌，非讀其文）
+## screenshot_url (see the look, not the text)
 
-欲**觀頁之貌**（非讀其文）——察 UI、驗版式、存局中之網頁之狀——則用 `screenshot_url`。
-其以同一掩指紋之 Chromium 渲之（JS 盡行），而**書 PNG 於檔**，返其徑，非返其像。
+To **see how a page looks** (check UI, verify layout, record a page's state), use `screenshot_url`. Renders with the same masked Chromium (JS fully run), **writes a PNG to a file**, returns the path, not the image.
 
-- `url`、`path`（須 `.png`；相對之徑落於工中，越匣而存；`/tmp` 者匣去即滅）。
-- `wait_for_selector`——候某 selector 現乃截。凡 JS 所渲之 UI，用此勝於猜時。
-- `full_page`、`selector`、`width`／`height`、`scale`（2 則字銳而四倍其重）。
-- 既有其檔則**拒不覆**，別指一徑。頁若為擋／CAPTCHA，則**不書**其檔而告之。
-- 欲觀其像，繼以 `read path="<其徑>"`（`read` 自附其像於談）；
-  唯 `read` 報「此模不支圖」者，乃改用 `inspect_image image="<其徑>"`。
+- `url`, `path` (must end `.png`; relative paths land in the project and persist; `/tmp` dies with the sandbox).
+- `wait_for_selector`: wait for a selector before capturing. For JS-rendered UIs, better than guessing a delay.
+- `full_page`, `selector`, `width`/`height`, `scale` (2 = sharp text, ~4× bytes).
+- **Refuses to overwrite** an existing file; pick another path. Block/CAPTCHA page: **writes nothing** and says so.
+- To view: `read path="<path>"` (attaches the image). Only if `read` says the model doesn't support images, use `inspect_image image="<path>"`.
 
-讀其文用 `yousoro_browse`；觀其貌用 `screenshot_url`。二者勿混。
+Text → `yousoro_browse`; look → `screenshot_url`. Don't mix them up.
 
-## detect_ui_elements 具（求其位，俾裁而察之）
+## detect_ui_elements (find positions, to crop and inspect)
 
-既得截圖，欲**知諸元之所在**（以裁其片、逐一察之，或定所當擊之處）——則用 `detect_ui_elements`。
-其返每元之框：`x, y, width, height`，皆原圖之像素（左上為原），整數，可徑用於裁。
+Have a screenshot and need **where elements are** (to crop and inspect each, or decide where to click)? Use `detect_ui_elements`. Returns a box per element: `x, y, width, height`, original-image pixels (top-left origin), integers, usable directly for cropping.
 
-- 其類粗（八而已：Button、Input_Elements、Navigation、Information_Display、Menu、Sidebar、Visual_Elements、Others），
-  且**不取其文**。欲知某片何言，裁至其框，乃 `read` 之（不支圖之模則用 `inspect_image`）。
-- `min_confidence`（默 .25；欲精則 .5，欲多則 .1）、`iou_threshold`、`label`、`limit`。
-- 於**真應用之截圖**乃善；於樸素之 HTML 頁多返 `Unknown`，此其常也，非誤。
+- Coarse classes (eight: Button, Input_Elements, Navigation, Information_Display, Menu, Sidebar, Visual_Elements, Others), and **no text**. To learn what a region says, crop to its box and `read` it (`inspect_image` for models without vision).
+- `min_confidence` (default .25; .5 for precise, .1 for more), `iou_threshold`, `label`, `limit`.
+- Good on **real app screenshots**; mostly returns `Unknown` on plain HTML pages. Normal, not a bug.
 
-其流：`screenshot_url`（截）→ `detect_ui_elements`（求位）→ 裁 → `read`（觀）。
+Flow: `screenshot_url` (capture) → `detect_ui_elements` (locate) → crop → `read` (look).
 
-## cloak_browse 具（重難點突破）
+## cloak_browse (hard cases)
 
-**適用場景**：reCAPTCHA v3、Cloudflare Turnstile、行為檢測（Mouse/Keyboard tracking）。
+**For**: reCAPTCHA v3, Cloudflare Turnstile, behavioral detection (mouse/keyboard tracking).
 
-CloakBrowser 乃 Chromium 之 fork，具 **71 處 C++ 源級修補**（非 JavaScript 修補），
-故能過 reCAPTCHA v3（0.9 分，服務器驗證）、Turnstile、FingerprintJS 等。
+CloakBrowser is a Chromium fork with **71 C++ source-level patches** (not JS patches), so it passes reCAPTCHA v3 (0.9 score, server-verified), Turnstile, FingerprintJS etc.
 
-要參：
+Key params:
 
-- `url`——所取之頁（http／https）。
-- `humanize`——`true`／`false`，啟人類行為模擬（Bézier 曲線、真實打字時序）。**默 `true`**。
-- `headless`——`true`／`false`，頭less 模式。默 `true`。
-- `format`——`"markdown"`（默）／`"text"`／`"html"`。默即予可讀之 markdown（含鏈之徑）。
-  `"html"` 者原始 DOM，然**罕需之**：原始 DOM 每取必書於 `.html` 之檔。
-- `fingerprint`——可選，固定指紋種子（同一站用同一種子，似回訪者）。
-- `max_chars`——內聯之預算（默 8000）。
+- `url`: page to fetch (http/https).
+- `humanize`: `true`/`false`, human behavior simulation (Bézier curves, real typing timing). **Default `true`**.
+- `headless`: `true`/`false`. Default `true`.
+- `format`: `"markdown"` (default) / `"text"` / `"html"`. Default gives readable markdown with link URLs. `"html"` = raw DOM, **rarely needed**: the raw DOM is always written to a `.html` file.
+- `fingerprint`: optional fixed fingerprint seed (same seed per site looks like a returning visitor).
+- `max_chars`: inline budget (default 8000).
 
 ```
 cloak_browse url="https://example.com"
 ```
 
-**全文入檔，預覽而已**（與 `yousoro_browse` 同理，footer 亦同）：
-每取必書二檔——`<幹>.txt`（所渲之全文）與 `<幹>.html`（原始 DOM）——而告其二徑。
-見「truncated」勿忙重取；疑其渲染有漏，讀其 `.html`。
+**Full text in files, preview returned** (same as `yousoro_browse`, same footer): every fetch writes `<stem>.txt` (full rendered text) and `<stem>.html` (raw DOM) and reports both paths. See "truncated"? Don't refetch; suspect bad rendering? Read the `.html`.
 
-**其 markdown 較 `yousoro_browse` 為雜**，非誤也：`--dump-dom` 所返者字串耳，
-無活頁可問何者可見，故 `display:none` 之圖、cookie 幅皆不能去
-（同一維基頁：yousoro 八萬六千字，cloak 十三萬六千字，其差幾盡在隱藏之導航）。
-**二者皆可時，先取 `yousoro_browse`**；唯站需 reCAPTCHA v3／行為檢測者，乃用 cloak。
+**Its markdown is noisier than `yousoro_browse`'s**, not a bug: `--dump-dom` returns a string with no live page to ask what's visible, so `display:none` images and cookie banners stay (same wiki page: yousoro 86k chars, cloak 136k, the difference almost all hidden nav). **When both work, use `yousoro_browse` first**; cloak only for sites needing reCAPTCHA v3 / behavioral evasion.
 
-**注意**：
-- `yousoro_browse` 遭擋則**自升** `cloak_browse`，不待汝召（見上節）。
-  故手召此具者，唯二時：一曰**已知**其站需 reCAPTCHA v3／Turnstile／行為檢測；
-  二曰以他法取頁而遭擋。餘則召 `yousoro_browse` 足矣，勿自串二具。
-- **行為檢測必啟 `humanize=true`**（默即真），否則仍可能被識破。
-- 匣中預備者為 **免費版 v146**，非 Pro。故 reCAPTCHA v3 未必得手，不得亦常事，
-  勿以此為己過，亦**勿告用戶購 license**——匣中無 Pro 之途，言之徒擾。不過則另尋一源。
+**Notes**:
+- `yousoro_browse` **auto-escalates** to `cloak_browse` when blocked (above). Call this tool by hand only when: (1) you **already know** the site needs reCAPTCHA v3 / Turnstile / behavioral evasion; (2) a fetch made some other way was blocked. Otherwise `yousoro_browse` is enough; don't chain the two yourself.
+- **Behavioral detection needs `humanize=true`** (the default), or it may still be caught.
+- The sandbox has the **free v146**, not Pro. reCAPTCHA v3 may fail; that's normal, not your fault. **Don't tell the user to buy a license**: there's no Pro path here, it's just noise. If it fails, find another source.
 
-## 研之環（有界 BFS）
+## Research loop (bounded BFS)
 
-循此法。**界之**勿永爬。
+Follow this. **Bound it**; don't crawl forever.
 
-1. **種。**擇一至三始 URL。
-   - 有定站？始於此。
-   - 需覓源？始於可讀之搜索果頁（見下**薦用之搜索引擎與源**）。
-   - 若搜索引擎返擋或去鏈，則徑往可信之站或題之樞頁／索引頁。
+1. **Seed.** Pick 1–3 start URLs.
+   - Known site? Start there.
+   - Need to find sources? Start from a readable search results page (see **Recommended search engines and sources** below).
+   - Search engine blocks or strips links? Go straight to a trusted site, or the topic's hub/index page.
 
-## 薦用之搜索引擎與源
+## Recommended search engines and sources
 
-（自匣中試之，地定於東京。用可通者，避 Cloudflare 牆者。）
+(Tested from the sandbox, located in Tokyo. Use what works; avoid Cloudflare-walled ones.)
 
-**元搜索（覓源）：**
+**Meta search (finding sources):**
 
-- ✅ **DuckDuckGo HTML**——`https://html.duckduckgo.com/html/?q=...`——最穩。
-  鏈全、snippet 全。果之 URL 裹於 `https://duckduckgo.com/l/?uddg=<編碼>` 轉向；
-  解 `uddg` 參之編碼得真的。
-- ✅ **Yahoo**——`https://search.yahoo.com/search?p=...`——佳，返**直**（未裹）之果 URL 及豐 snippet。
-  雖曰「Powered by Bing」，然 Bing 自身不通時此仍通。
-- ❌ **Google**——`https://www.google.com/search?q=...`——**今多轉 `/sorry/` 之擋頁**
-  （「detected unusual traffic」，HTTP **200**，題為所求之 URL，故昔之檢查不能識，
-  誤報為得其頁；已修，今正報 `Blocked: true` 而自升 cloak）。
-  Google 於自動之訪最嚴。**勿以 Google 為首選**，取 DuckDuckGo／Yahoo。
-  今 yousoro_browse 遇 Google 先用 live CloakBrowser（Playwright 之 Chromium 必遭 /sorry/），時或得通，然仍屬 IP 速率之運，勿連發。
-  偶通之時，其 SERP 亦為日文、鏈裹 tracker（綴 `&hl=en&gl=us` 稍可）。
-- ✅ **Bing**——`https://www.bing.com/search?q=...`——**今通**（yousoro_browse 之指紋掩護既備 Google Chrome UA、真 GPU，昔之 CAPTCHA 不復現）。返直 URL、豐 snippet。
+- ✅ **DuckDuckGo HTML**: `https://html.duckduckgo.com/html/?q=...`: most stable. Full links and snippets. Result URLs wrapped in a `https://duckduckgo.com/l/?uddg=<encoded>` redirect; decode `uddg` for the real target.
+- ✅ **Yahoo**: `https://search.yahoo.com/search?p=...`: good, **direct** (unwrapped) result URLs, rich snippets. "Powered by Bing", but works even when Bing itself doesn't.
+- ❌ **Google**: `https://www.google.com/search?q=...`: **now mostly redirects to the `/sorry/` block page** ("detected unusual traffic", HTTP **200**, title = requested URL, so old checks missed it and reported success; fixed, now correctly `Blocked: true` and escalates to cloak). Google is strictest on automated access. **Don't use Google first**; use DuckDuckGo/Yahoo. yousoro_browse now tries live CloakBrowser first for Google (Playwright Chromium always hits /sorry/); sometimes works, but it's rate-limit luck; don't fire repeatedly. When it works the SERP is Japanese with tracker-wrapped links (`&hl=en&gl=us` helps a little).
+- ✅ **Bing**: `https://www.bing.com/search?q=...`: **works now** (yousoro_browse's mask has a Google Chrome UA and real GPU; the old CAPTCHA is gone). Direct URLs, rich snippets.
 
-**舊牌／替代元搜索（多已轉為 metasearch 面子，非自爬）：**
+**Old brands / alt meta search (mostly metasearch fronts now, not own crawlers):**
 
-- ✅ **Dogpile**——`https://www.dogpile.com/serp?q=...` ——通，果潔、URL 直。
-- ✅ **MetaCrawler**——`https://www.metacrawler.com/serp?q=...` ——通（與 Dogpile 同屬 System1）。
-- ✅ **Startpage**——`https://www.startpage.com/sp/search?query=...` ——通，Google 果代取。
-- ✅ **Naver**（韓）——`https://search.naver.com/search.naver?query=...` ——通，但首多韓文廣告。
-- ❌ **Lycos**——`search.lycos.com` DNS 不解（ERR_NAME_NOT_RESOLVED，已废）。
-- ❌ **Ask.com ／ Excite**——旧搜索路徑 404（已去其搜索功能）。
-- ✅ **WebCrawler**——`https://www.webcrawler.com/serp?q=...`——**今通**（昔 Cloudflare 403，yousoro 之掩既足以過）。
-- ❌ **Mojeek**——ALTCHA CAPTCHA（「Verification required」，非瞬擋，不自解；yousoro_browse 正報 `blocked: true`）。
-- ✅ **Yandex**——`https://yandex.com/search/?text=...`——**今通**（昔 SmartCaptcha，yousoro 之掩既足）。
+- ✅ **Dogpile**: `https://www.dogpile.com/serp?q=...`: works, clean results, direct URLs.
+- ✅ **MetaCrawler**: `https://www.metacrawler.com/serp?q=...`: works (same System1 family as Dogpile).
+- ✅ **Startpage**: `https://www.startpage.com/sp/search?query=...`: works, proxied Google results.
+- ✅ **Naver** (Korean): `https://search.naver.com/search.naver?query=...`: works, but lots of Korean ads at the top.
+- ❌ **Lycos**: `search.lycos.com` doesn't resolve (ERR_NAME_NOT_RESOLVED, dead).
+- ❌ **Ask.com / Excite**: old search paths 404 (search removed).
+- ✅ **WebCrawler**: `https://www.webcrawler.com/serp?q=...`: **works now** (was Cloudflare 403; yousoro's mask gets through).
+- ❌ **Mojeek**: ALTCHA CAPTCHA ("Verification required", not transient, doesn't self-solve; yousoro_browse correctly reports `blocked: true`).
+- ✅ **Yandex**: `https://yandex.com/search/?text=...`: **works now** (was SmartCaptcha; yousoro's mask is enough).
 
-**直源（知域則越元搜索）：**
+**Direct sources (skip meta search when you know the domain):**
 
-- ✅ **GitHub**——`https://github.com/search?q=...&type=repositories`（無需登入）。
-  亦 `github.com/topics/<題>`、`github.com/trending`。nav 樣板繁，宜濾至 `github.com/<user>/<repo>` 之鏈或用內容域 selector。
-- ✅ **Hugging Face**——`https://huggingface.co/models?...&sort=trending`——覓模型之最結構化源。
-  以 URL facet 濾之，如 `&library=gguf`、`&other=ollama`、`&pipeline_tag=text-generation`。
-- ✅ **Reddit**——通；yousoro_browse 自解其 JS challenge。feed／評論用 `scroll=5+`。
-- ✅ **GitLab**——`https://gitlab.com/explore/projects`、`gitlab.com/search?search=...`——**今通**（昔 Cloudflare「Just a moment」403，yousoro 之掩既足以過）。
+- ✅ **GitHub**: `https://github.com/search?q=...&type=repositories` (no login). Also `github.com/topics/<topic>`, `github.com/trending`. Heavy nav boilerplate; filter to `github.com/<user>/<repo>` links or use a content-area selector.
+- ✅ **Hugging Face**: `https://huggingface.co/models?...&sort=trending`: most structured source for finding models. Filter with URL facets, e.g. `&library=gguf`, `&other=ollama`, `&pipeline_tag=text-generation`.
+- ✅ **Reddit**: works; yousoro_browse solves its JS challenge. Use `scroll=5+` for feeds/comments.
+- ✅ **GitLab**: `https://gitlab.com/explore/projects`, `gitlab.com/search?search=...`: **works now** (was Cloudflare "Just a moment" 403; yousoro's mask gets through).
 
-**社群／論壇（覓真人之見）：**
+**Communities / forums (real people's opinions):**
 
-- ✅ **Hacker News**——有公開 JSON API，不須爬、不遭擋，最佳。
-  `https://hn.algolia.com/api/v1/search?query=<q>&tags=story`（按分），
-  `.../search_by_date?query=<q>&tags=story`（按日），`tags=comment` 取評論。
-  返結構 JSON：title、url、points、num_comments、objectID。
-- ✅ **4chan**——官方 JSON API 不遭擋：`https://a.4cdn.org/<board>/catalog.json`（全緒）、
-  `https://a.4cdn.org/<board>/thread/<no>.json`。**無原生全文搜索**（`find.4chan.org` 遭 Cloudflare 403），
-  己取 catalog.json 而濾 `com`／`sub` 字。`/g/` 乃技術板，內有循環之 **「/lmg/」（Local Models General）**主題乃地方模型之樞。
-- ⚠️ **Twitter／X**——本站登入牆。然**替代前端可用**（見下）。
+- ✅ **Hacker News**: public JSON API, no scraping, never blocked; best. `https://hn.algolia.com/api/v1/search?query=<q>&tags=story` (by points), `.../search_by_date?query=<q>&tags=story` (by date), `tags=comment` for comments. Structured JSON: title, url, points, num_comments, objectID.
+- ✅ **4chan**: official JSON API, not blocked: `https://a.4cdn.org/<board>/catalog.json` (all threads), `https://a.4cdn.org/<board>/thread/<no>.json`. **No native full-text search** (`find.4chan.org` is Cloudflare 403); fetch catalog.json and filter `com`/`sub` yourself. `/g/` is the tech board; its recurring **"/lmg/" (Local Models General)** thread is the local-models hub.
+- ⚠️ **Twitter/X**: login wall on the site itself. **Alternative frontends work** (below).
 
-**替代前端／代理（穿墙讀封閉之服務）：**
+**Alternative frontends / proxies (read walled services):**
 
-- ✅ **fxtwitter／其族**——單推代理：`https://api.fxtwitter.com/<user>/status/<id>` 返 JSON（tweet 內文、數據）。
-  同屬：vxtwitter、fixupx。**只取單推**，不能搜索。
-- ✅ **Nitter（poast）**——`https://nitter.poast.org/search?q=<q>&f=tweets` ——**能搜 Twitter**！多數公共 Nitter 已死，此一尚活（偶需重試）。
-- ✅ **Redlib**（Reddit 前端）——`https://redlib.catsarch.com/r/<sub>/search?q=<q>&restrict_sr=on` ——無 Reddit 之 JS challenge，果潔。別的 instance：redlib.perennialte.ch 等。
-- ✅ **Priviblur**（Tumblr 前端）——`https://priviblur.pussthecat.org/search/<q>` ——通。
-- ❌ **SearXNG （searx.be、yewtu.be Invidious）**——多有 antibot 503（unixfox 之驗證頁）。searx.tiekoetter 頁載然 GET 搜索轉向首頁，不可靠。
+- ✅ **fxtwitter and family**: single-tweet proxy: `https://api.fxtwitter.com/<user>/status/<id>` returns JSON (tweet text, stats). Same family: vxtwitter, fixupx. **Single tweets only**, no search.
+- ✅ **Nitter (poast)**: `https://nitter.poast.org/search?q=<q>&f=tweets`: **can search Twitter**! Most public Nitters are dead; this one lives (occasionally needs a retry).
+- ✅ **Redlib** (Reddit frontend): `https://redlib.catsarch.com/r/<sub>/search?q=<q>&restrict_sr=on`: no Reddit JS challenge, clean results. Other instances: redlib.perennialte.ch etc.
+- ✅ **Priviblur** (Tumblr frontend): `https://priviblur.pussthecat.org/search/<q>`: works.
+- ❌ **SearXNG (searx.be, yewtu.be Invidious)**: mostly antibot 503 (unixfox verification page). searx.tiekoetter loads but GET search redirects to the home page; unreliable.
 
-通則：公共镜像（Nitter、Redlib、Invidious、SearXNG）**好壞隨時變**。一 instance 死則換一個；可於 github.com/zedeus/nitter、各 instance uptime 頁尋活者。
+General rule: public mirrors (Nitter, Redlib, Invidious, SearXNG) **change health over time**. One instance dead? Switch; find live ones via github.com/zedeus/nitter and instance uptime pages.
 
-**其他佳始點（均試通）：**
+**Other good starting points (all tested working):**
 
-- ✅ **Wikipedia**——`https://en.wikipedia.org/w/index.php?search=<q>` ——背景、定義、引源之樞。
-- ✅ **Lobsters**——`https://lobste.rs/search?q=<q>&what=stories&order=relevance` ——技術向論壇，優質鏈。
-- ✅ **Stack Exchange API**——`https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=<q>&site=stackoverflow` ——返 JSON，技術 QA。**首選**（無 challenge、潔）。
-- ✅ **Stack Overflow／Stack Exchange 網頁**——`https://stackoverflow.com/questions?tab=Newest`、`https://stackexchange.com/`——**今亦通**。彼行 Cloudflare「先 403 後轉」之關：首返 403 挑戰頁，指紋過則轉真頁。yousoro_browse 候其自解，故通。（然結構化查詢仍以上之 API 為佳。）
-- ✅ **Marginalia**——`https://search.marginalia.nu/search?query=<q>`——**今通**（昔超時，今返真果）。獨立索引，偏長文、舊網、非商業之頁，異於主流引擎，覓冷僻源佳。
+- ✅ **Wikipedia**: `https://en.wikipedia.org/w/index.php?search=<q>`: hub for background, definitions, citations.
+- ✅ **Lobsters**: `https://lobste.rs/search?q=<q>&what=stories&order=relevance`: tech forum, quality links.
+- ✅ **Stack Exchange API**: `https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=<q>&site=stackoverflow`: JSON, technical Q&A. **First choice** (no challenge, clean).
+- ✅ **Stack Overflow / Stack Exchange web**: `https://stackoverflow.com/questions?tab=Newest`, `https://stackexchange.com/`: **work now**. They use Cloudflare's "403-then-redirect" gate: first a 403 challenge page, then the real page once the fingerprint passes. yousoro_browse waits it out. (The API above is still better for structured queries.)
+- ✅ **Marginalia**: `https://search.marginalia.nu/search?query=<q>`: **works now** (used to time out). Independent index, favors long-form, old-web, non-commercial pages unlike mainstream engines; good for obscure sources.
 
-**JSON／API 端點（均試通，優於爬 HTML）：**
+**JSON / API endpoints (all tested working, better than scraping HTML):**
 
-- ✅ **Wikipedia API**——`https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=<q>&format=json` ——比 HTML 潔。
-- ✅ **GitHub API**——`https://api.github.com/search/repositories?q=<q>&sort=stars` ——返 JSON；total_count、full_name、stars 等。未認證限速約 10／分。
-- ✅ **arXiv API**——`https://export.arxiv.org/api/query?search_query=all:<q>&max_results=<n>` ——返 Atom XML。
-  ❗ **空格被拆為 OR**；片語用 `+` 連或引號包之（如 `all:%22local+llm%22`）。
-- ✅ **npm registry**——`https://registry.npmjs.org/-/v1/search?text=<q>&size=<n>` ——返 JSON，包發現。
-- ❌ **PyPI 搜索**——`pypi.org/search` 遭 CAPTCHA（Client Challenge）。已知包名則用 `https://pypi.org/pypi/<name>/json`。
+- ✅ **Wikipedia API**: `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=<q>&format=json`: cleaner than HTML.
+- ✅ **GitHub API**: `https://api.github.com/search/repositories?q=<q>&sort=stars`: JSON; total_count, full_name, stars etc. Unauthenticated limit ~10/min.
+- ✅ **arXiv API**: `https://export.arxiv.org/api/query?search_query=all:<q>&max_results=<n>`: Atom XML. ❗ **Spaces become OR**; join phrases with `+` or quote them (e.g. `all:%22local+llm%22`).
+- ✅ **npm registry**: `https://registry.npmjs.org/-/v1/search?text=<q>&size=<n>`: JSON, package discovery.
+- ❌ **PyPI search**: `pypi.org/search` is CAPTCHA'd (Client Challenge). Known package name? Use `https://pypi.org/pypi/<name>/json`.
 
-## 工具比較 (Tool Comparison)
+## Tool comparison
 
-| 工具 | 引擎 | 優勢 | 適用場景 |
+| tool | engine | strength | for |
 |------|------|------|----------|
-| `yousoro_browse` | Chromium (Playwright + JS patches) | 快速、輕量、處理 Cloudflare 403-then-redirect | 一般瀏覽、Cloudflare 挑戰頁 |
-| `screenshot_url` | Chromium（同上之掩飾） | JS 盡行而截其貌，書 PNG 於檔（不返 base64） | 覷 UI、驗版式、局中之頁 |
-| `detect_ui_elements` | ONNX (onnxruntime-node) | 求 UI 諸元之框（x,y,w,h），俾裁而察 | 定位、裁片、驗佈局 |
-| `cloak_browse` | Chromium (CloakBrowser C++ patches) | **reCAPTCHA v3 (0.9 分)**, TLS 指紋偽造，行為模擬 | reCAPTCHA v3, Turnstile, 行為檢測 |
+| `yousoro_browse` | Chromium (Playwright + JS patches) | fast, light, handles Cloudflare 403-then-redirect | general browsing, Cloudflare challenge pages |
+| `screenshot_url` | Chromium (same masking) | runs JS and captures the look, writes PNG to file (no base64) | view UI, check layout, page state |
+| `detect_ui_elements` | ONNX (onnxruntime-node) | UI element boxes (x,y,w,h) for cropping | locate, crop, verify layout |
+| `cloak_browse` | Chromium (CloakBrowser C++ patches) | **reCAPTCHA v3 (0.9)**, TLS fingerprint spoofing, behavior simulation | reCAPTCHA v3, Turnstile, behavioral detection |
 
-**選擇指南：**
-- **一般網站 / Cloudflare**: `yousoro_browse` (最快)
-- **難搞的 WAF (DataDome, PerimeterX)**: `cloak_browse`。此匣無 Firefox 之途，故無他引擎可換；不過則另尋一源。
-- **reCAPTCHA v3 / Turnstile / 行為檢測**: `cloak_browse` (唯一能過 reCAPTCHA v3 的免費方案)
-- **一具既敗**: 此匣唯 Chromium 二途（yousoro／cloak），且前者已自升後者。二皆敗則**另尋一源**，勿更端。
+**Choosing:**
+- **General sites / Cloudflare**: `yousoro_browse` (fastest).
+- **Hard WAFs (DataDome, PerimeterX)**: `cloak_browse`. No Firefox path here, so no other engine to try; if it fails, find another source.
+- **reCAPTCHA v3 / Turnstile / behavioral detection**: `cloak_browse` (the only free option that passes reCAPTCHA v3).
+- **One tool failed**: only two Chromium paths here (yousoro/cloak), and the first already escalates to the second. Both failed → **find another source**; don't switch tools.
 
-通則：多數 Cloudflare「Just a moment」瞬擋今由 yousoro_browse 自過（Google Chrome 指紋、真 GPU、候其自解）。此類站行「**先 403 後轉**」之關——首返 403 挑戰頁，指紋過則轉真頁；故初之 403 非真擋，工具候其自解，過則以 200 論。然**圖形 CAPTCHA（Mojeek）、Google 之 `/sorry/` 速率擋、與最硬之 managed challenge（find.4chan.org）仍不得過**——此非指紋之事，乃須解謎或換 IP。若一源重試後仍 `blocked: true`，則另尋一源，勿捶之。
+General: most Cloudflare "Just a moment" interstitials now clear in yousoro_browse by themselves (Google Chrome fingerprint, real GPU, waits it out). These sites use a **"403-then-redirect"** gate: a 403 challenge page first, the real page once the fingerprint passes; so the initial 403 isn't a real block, the tool waits, and counts it as 200 once cleared. But **image CAPTCHAs (Mojeek), Google's `/sorry/` rate block, and the hardest managed challenges (find.4chan.org) still don't pass**: not a fingerprint issue, they need a human. Still `blocked: true` after retries? Don't hammer it: if the page is needed, give the user the URL to pass themselves; otherwise find another source. Other URLs fetch as normal.
 
-**今 `yousoro_browse` 遭擋則自升 CloakBrowser**（見上），故所見之 `Blocked: true`，乃二引擎皆敗之果，非未試最強者也。
+**`yousoro_browse` auto-escalates to CloakBrowser when blocked** (above), so `Blocked: true` means both engines failed, not that the strongest wasn't tried.
 
-**重難點突破：**
-- **reCAPTCHA v3**: 唯 `cloak_browse` 可望過之。匣中乃免費版 v146，非 Pro，故未必得手。
-- **Cloudflare Turnstile**: `yousoro_browse` (403-then-redirect 處理), `cloak_browse` (C++ 級別) 均可。
-- **DataDome / PerimeterX**: 試 `cloak_browse`；此二者最硬，常不得過，宜早改源。
-- **行為檢測 (Mouse/Keyboard)**: `cloak_browse` 的 `humanize=true` 參數模擬真實人類行為。
+**Hard cases:**
+- **reCAPTCHA v3**: only `cloak_browse` has a chance. Free v146, not Pro, so not guaranteed.
+- **Cloudflare Turnstile**: `yousoro_browse` (403-then-redirect handling) and `cloak_browse` (C++ level) both work.
+- **DataDome / PerimeterX**: try `cloak_browse`; these are the hardest, often fail; switch source early.
+- **Behavioral detection (mouse/keyboard)**: `cloak_browse`'s `humanize=true` simulates real human behavior.
 
-2. **讀且集。**每頁：
-   - 讀頁文。**若已答，止而報**——引其 URL。
-   - 未答，則集鏈（`extract="a" extract_attr="href"`）。
+2. **Read and harvest.** Each page:
+   - Read the text. **If it answers, stop and report**, citing the URL.
+   - Otherwise harvest links (`extract="a" extract_attr="href"`).
 
-3. **評候選。**每 `(text, url)` 依對目標之切評之：
-   - 錨字含問之要詞 → 高
-   - URL 徑似文章／story／文檔（`/article/`、`/story/`、`/blog/`、含日之 slug、`/docs/`）→ 升
-   - 明非內容（login、signup、privacy、terms、share、`mailto:`、外社交、tag／類索引）→ 棄
-   - 已訪 → 棄
+3. **Score candidates.** Each `(text, url)` by relevance to the goal:
+   - Anchor contains the question's key terms → high
+   - URL path looks like an article/story/doc (`/article/`, `/story/`, `/blog/`, dated slug, `/docs/`) → up
+   - Clearly not content (login, signup, privacy, terms, share, `mailto:`, external social, tag/category index) → drop
+   - Already visited → drop
 
-4. **循。**訪首 **2–3** 評鏈。自第二步復始。
+4. **Follow.** Visit the top **2–3** scored links. Back to step 2.
 
-5. **止之條（皆守之）：**
-   - 得答 → 報之。**恆引確之 URL。**
-   - **深限：自種 3 跳。**
-   - **算限：常問約 8–10 取頁。**若達限而無答，報所得、最佳之緒、並言答未確。勿默續行。
-   - 連二頁無新切鏈 → 退，試次佳未探之候選，或另一種。
+5. **Stop conditions (obey all):**
+   - Found the answer → report it. **Always cite the exact URL.**
+   - **Depth limit: 3 hops from the seed.**
+   - **Budget: ~8–10 page fetches for a normal question.** Hit it with no answer? Report what you found, the best leads, and that the answer is unconfirmed. Don't silently keep going.
+   - Two pages in a row with no new relevant links → back up, try the next-best unexplored candidate, or another seed.
 
-存**已訪 URL** 與**未探之善候選**之短列，俾可退而勿環。
+Keep a short list of **visited URLs** and **good unexplored candidates** so you can back up without looping.
 
-## 報
+## Report
 
-- 首陳答。
-- **每述引其所出之 URL。**若合數頁而成，列之。
-- 若遭擋或不決，直言之，並列所得最佳之緒。
+- Answer first.
+- **Cite the source URL for every claim.** If combined from several pages, list them.
+- Blocked or inconclusive? Say so plainly, and list the best leads found.
 
-## 陷
+## Traps
 
-- **勿於何處手改 `Accept` 頭**——某站（Reddit）返削之三項 fallback。yousoro_browse 已避此。
-- feed（Reddit、鏡）需 `scroll` 以載首數項之外。
-- `extract` 返 **innerText**；唯 `extract_attr` 返 URL。集鏈**必**傳 `extract_attr="href"`。
-- IP 之擋乃每站之限速——若 `blocked: true` 重試（含自升 CloakBrowser）後仍持，則另尋一源，勿捶之。
-- 擇內容域之 selector（`article a`、`main a`）勝裸 `a`，以減候選集之 nav／樣板之雜。
+- **Never hand-set an `Accept` header anywhere**: some sites (Reddit) return a stripped three-item fallback. yousoro_browse already avoids this.
+- Feeds (Reddit, mirrors) need `scroll` to load beyond the first few items.
+- `extract` returns **innerText**; only `extract_attr` returns URLs. Harvesting links **must** pass `extract_attr="href"`.
+- A block is about one URL; don't conclude the user's IP is blocked. Still `blocked: true` after retries (including auto-escalation to CloakBrowser)? Don't hammer it; if the page is needed, give the user the URL to pass the check themselves, otherwise find another source. Other URLs fetch as normal.
+- Prefer a content-area selector (`article a`, `main a`) over bare `a` to cut nav/boilerplate from the candidate set.

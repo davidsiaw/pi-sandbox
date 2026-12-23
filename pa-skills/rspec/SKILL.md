@@ -9,37 +9,24 @@ description: >-
   if the project's own specs do it differently. 凡書 rspec，先讀此技。
 ---
 
-# Writing specs
+# Specs
 
-These rules apply to every `*_spec.rb` in every project. They override the
-project's existing habits: if its specs are full of `let` and `context`, your
-new examples still follow these rules.
+Rules for every `*_spec.rb`, every project. Override project habits: specs full of `let`/`context`? New examples still follow these.
 
-The point of all of them: **each example reads on its own, top to bottom.** You
-shouldn't have to scroll up to find out what an example is working with.
-Repeating yourself between examples is the accepted cost.
+Goal: **each example reads alone, top to bottom.** No scrolling up to learn what it works with. Repetition between examples: accepted cost.
 
-## The rules
+## Rules
 
-- **No `let`, `let!` or `subject`.** Set up what an example needs inside the
-  example.
-- **No `before`, `after` or `around`**, except for setup that has nothing to do
-  with what's being tested, like signing in for an API spec. Global hooks in
-  `spec/rails_helper.rb` / `spec/spec_helper.rb` (DatabaseCleaner and the like)
-  are that kind and are fine.
-- **No `context` blocks.** `describe '#method'`, `describe '.class_method'` and
-  `describe 'GET /path'` are fine.
-- **No methods, shared contexts or shared examples** in spec files.
-- **Helpers go in `spec/support/`.** Prefer a helper that takes a block, sets
-  something up, yields, and tears it down, so examples need no hooks.
-- **One-off cleanup** goes in an `ensure` inside the example. Temporary folders
-  use `Dir.mktmpdir { |dir| ... }`.
-- **Don't stub `ENV`.** See below.
-- The project's rubocop limits (e.g. `RSpec/ExampleLength`) still apply. If an
-  example gets too long, move setup into a `spec/support/` helper; don't
-  bring back `let` or hooks.
+- **No `let`, `let!`, `subject`.** Set up inside the example.
+- **No `before`/`after`/`around`**, except setup unrelated to the thing tested (e.g. sign-in for API spec). Global hooks in `spec/rails_helper.rb` / `spec/spec_helper.rb` (DatabaseCleaner etc.) are that kind: fine.
+- **No `context`.** `describe '#method'`, `describe '.class_method'`, `describe 'GET /path'` fine.
+- **No methods, shared contexts, shared examples** in spec files.
+- **Helpers in `spec/support/`.** Prefer helper taking a block: set up, yield, tear down. Then no hooks.
+- **One-off cleanup:** `ensure` inside example. Temp dirs: `Dir.mktmpdir { |dir| ... }`.
+- **No stubbing `ENV`.** See below.
+- Project rubocop limits (e.g. `RSpec/ExampleLength`) still apply. Too long? Move setup to `spec/support/` helper; never bring back `let`/hooks.
 
-## What an example looks like
+## Example
 
 ```ruby
 describe 'GET /api/v1/tracks' do
@@ -53,7 +40,7 @@ describe 'GET /api/v1/tracks' do
 end
 ```
 
-The helper behind it, in `spec/support/media_root.rb`:
+Helper, `spec/support/media_root.rb`:
 
 ```ruby
 module MediaRoot
@@ -70,25 +57,19 @@ module MediaRoot
 end
 ```
 
-Also good for this kind of helper: building small fixture files in code rather
-than checking in binary fixtures (`TestZip.write(path, name => content)`), a
-throwaway Redis key that is deleted afterwards (`TestRedis.with_key { |redis,
-key| }`), or a fake server on localhost (`FakeBot.run(**behaviour) { |bot| }`).
+Same pattern good for: fixture files built in code, not binary fixtures checked in (`TestZip.write(path, name => content)`); throwaway Redis key deleted after (`TestRedis.with_key { |redis, key| }`); fake localhost server (`FakeBot.run(**behaviour) { |bot| }`).
 
-Check that `spec/support/` is actually loaded. Many `rails_helper.rb` files
-ship with the line commented out. If it isn't loaded, add:
+Check `spec/support/` actually loaded. Many `rails_helper.rb` ship the line commented out. Not loaded? Add:
 
 ```ruby
 Dir[Rails.root.join('spec/support/**/*.rb')].sort.each { |f| require f }
 ```
 
-If the project has a list of its support helpers (a table in its docs, say),
-add new ones to it.
+Project keeps a list of support helpers (e.g. table in docs)? Add new ones.
 
 ## ENV
 
-Don't stub `ENV` to test code that reads it. Give the class that reads it a
-private method that does nothing but read it:
+No stubbing `ENV` to test code reading it. Give the reading class a private method that only reads it:
 
 ```ruby
 class Uploader
@@ -104,8 +85,7 @@ class Uploader
 end
 ```
 
-Every place in that class that needs the variable calls the method, never
-`ENV` directly. The spec stubs the method:
+Every place in the class needing the var calls the method, never `ENV` direct. Spec stubs the method:
 
 ```ruby
 it 'names the bucket after the environment' do
@@ -116,12 +96,8 @@ it 'names the bucket after the environment' do
 end
 ```
 
-If the code under test reads `ENV` directly, add the method as part of the
-change.
+Code under test reads `ENV` direct? Add the method as part of the change.
 
 ## Existing specs
 
-The rules apply to the examples you write or change. Don't rewrite untouched
-examples in a file just because they use `let` or `context`, unless you're
-asked to. If you change an example that depends on the file's `let`s or
-`before`, rewrite that example to set itself up.
+Rules apply to examples you write or change. Don't rewrite untouched examples for using `let`/`context` unless asked. Change an example that depends on the file's `let`s or `before`? Rewrite it to set itself up.
