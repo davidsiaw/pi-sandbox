@@ -76,7 +76,7 @@ RUN bash /tmp/setup-home.sh && rm /tmp/setup-home.sh
 # list embeds each release's assets. See scripts/install-cloakbrowser.sh.
 #
 # Pin anyway (e.g. to reproduce an old image):
-#   CLOAKBROWSER_VERSION=chromium-v146.0.7680.177.4 sh build.sh
+#   CLOAKBROWSER_VERSION=chromium-v146.0.7680.177.4 bash build.sh
 # Check an exact tag has BOTH arches before pinning it, or the arm64 leg breaks.
 # The resolved tag is recorded at /opt/cloakbrowser/RELEASE_TAG in the image.
 ARG CLOAKBROWSER_VERSION=
@@ -247,7 +247,7 @@ RUN bash /tmp/patch-update-command.sh && rm /tmp/patch-update-command.sh /tmp/pi
 # old yt-dlp releases within weeks, and pi changes on nearly every build, so
 # sitting here means each image build fetches the current yt-dlp instead of
 # reusing a cached, rotting one. ~40MB download, no other dependencies.
-# Pin (e.g. to reproduce an old image): YTDLP_VERSION=2026.08.19 sh build.sh
+# Pin (e.g. to reproduce an old image): YTDLP_VERSION=2026.08.19 bash build.sh
 ARG YTDLP_VERSION=
 COPY scripts/install-yt-dlp.sh /tmp/install-yt-dlp.sh
 RUN YTDLP_VERSION="${YTDLP_VERSION}" bash /tmp/install-yt-dlp.sh && rm /tmp/install-yt-dlp.sh

@@ -2,7 +2,7 @@
 
 A throwaway Docker sandbox that gives your **AI coding agent** everything it needs to guide and accelerate your software engineering — without polluting your machine. Works on **macOS, Linux, and WSL on Windows**.
 
-Run `pa` (pi **a**gent) in any project directory and the agent gets a full-featured workspace: runtimes on demand, web browsing that actually works, PDFs (even scanned ones), live browser debugging, and semantic search over your codebase. Global installs stay in the container and are cleaned up on exit — **your project files and any skills/extensions the agent authors persist on the host.**
+Run `pa` (pi **a**gent) in any project directory and the agent gets a full-featured workspace: runtimes on demand, web browsing that actually works, PDFs (even scanned ones), and live browser debugging. Global installs stay in the container and are cleaned up on exit — **your project files and any skills/extensions the agent authors persist on the host.**
 
 **This sandbox does not contain an LLM. Bring your own.** Model setup and config files are covered in the [pi-agent docs](https://github.com/earendil-works/pi) — this repo is just the sandbox. Cloud providers work great, and **local models are totally usable too** (ollama, LM Studio, etc.) — no lock-in.
 
@@ -54,7 +54,7 @@ If your project has a `.ruby-version` or `.mise.toml`, that wins. Runtimes are k
 
 ### Other stuff that is already installed
 
-`ripgrep` and `fd` for searching code, a DNS fallback for when the network is being weird, and a layer cache so rebuilding the image is fast.
+`ripgrep` and `fd` for searching code, and a layer cache so rebuilding the image is fast.
 
 ### Resuming sessions
 
@@ -76,7 +76,7 @@ Published to Docker Hub as **`davidsiaw/pi-sandbox`**
 cd ~/some/project && pa
 ```
 
-That's it. The agent gets a full workspace and you get an AI pair programmer that can search your codebase by meaning, read PDFs (even scanned ones), browse the web past bot blocks, debug live pages with you, and install anything on demand. When you're done, the container exits clean — your files are untouched.
+That's it. The agent gets a full workspace and you get an AI pair programmer that can read PDFs (even scanned ones), browse the web past bot blocks, debug live pages with you, and install anything on demand. When you're done, the container exits clean — your files are untouched.
 
 ### Use it every day (optional)
 
@@ -99,10 +99,10 @@ To keep it on your `PATH` permanently, add the export to your shell config (`~/.
 
 ```bash
 # build + push the multi-arch image
-sh build.sh
+bash build.sh
 
 # test an existing local image
-sh smoketest.sh
+bash smoketest.sh
 ```
 
 ## A note on who this is for

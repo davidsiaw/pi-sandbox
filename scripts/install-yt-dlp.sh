@@ -23,7 +23,7 @@ set -euo pipefail
 #   rots. This script runs LOW in the Dockerfile (after the pi install, which
 #   changes on every pi release), so each image build fetches the current
 #   release. Pin to reproduce an old image:
-#     YTDLP_VERSION=2026.08.19 sh build.sh
+#     YTDLP_VERSION=2026.08.19 bash build.sh
 #   The installed version is whatever `yt-dlp --version` prints.
 #
 # Integrity: the binary is checked against the SHA2-256SUMS file published in

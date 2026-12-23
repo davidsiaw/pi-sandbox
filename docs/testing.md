@@ -4,10 +4,10 @@
 anything — build or pull the image first, then test it.
 
 ```bash
-sh smoketest.sh                 # test davidsiaw/pi-sandbox:latest
-IMAGE=... sh smoketest.sh       # test a specific image/tag
-KEEP=1 sh smoketest.sh          # keep the test cache volume for debugging
-UID_TEST=4321 sh smoketest.sh   # run the checks as a different arbitrary uid
+bash smoketest.sh                 # test davidsiaw/pi-sandbox:latest
+IMAGE=... bash smoketest.sh       # test a specific image/tag
+KEEP=1 bash smoketest.sh          # keep the test cache volume for debugging
+UID_TEST=4321 bash smoketest.sh   # run the checks as a different arbitrary uid
 ```
 
 If the image isn't present locally the script tells you to build or pull it and
@@ -119,8 +119,8 @@ image locally and point `IMAGE` at it.
 docker buildx build --platform linux/arm64 -t davidsiaw/pi-sandbox:latest --load .
 
 # 2. test it
-sh smoketest.sh
+bash smoketest.sh
 
 # 3. when happy, build+push both arches
-sh build.sh
+bash build.sh
 ```

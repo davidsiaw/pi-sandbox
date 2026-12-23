@@ -155,7 +155,7 @@ It is cached (keyed on the pinned wheel hash and pinned tool versions) and
 nothing from it reaches the final image. To skip it, host the `.onnx` yourself:
 
 ```bash
-PA_UITAG_MODEL_URL=https://your-host/yolo-ui.onnx sh build.sh
+PA_UITAG_MODEL_URL=https://your-host/yolo-ui.onnx bash build.sh
 ```
 
 CI also reads that from the optional `PA_UITAG_MODEL_URL` **repository variable**

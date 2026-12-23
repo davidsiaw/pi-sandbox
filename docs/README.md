@@ -25,20 +25,20 @@ the host.
 - [build-cache.md](build-cache.md) — why CI builds were 25m and are now 11m: the GitHub Actions 10GB cache cap, base-image tags that move, and the layer order that keeps a source edit from re-running the model bake
 - [building.md](building.md) — `build.sh`, dual-arch builds, and the GitHub workflow
 - [testing.md](testing.md) — `smoketest.sh` and what it verifies
-- [scripts.md](scripts.md) — reference for the (comment-free) Dockerfile and scripts
+- [scripts.md](scripts.md) — reference for the Dockerfile and scripts
 - [troubleshooting.md](troubleshooting.md) — common problems and fixes
 
-The `Dockerfile`, `build.sh`, `smoketest.sh`, and everything in `scripts/` are
-kept comment-free by design; [scripts.md](scripts.md) is their documentation.
+[scripts.md](scripts.md) documents the `Dockerfile`, `build.sh`, `smoketest.sh`
+and `scripts/`; comments in those files explain the details in place.
 
 ## TL;DR
 
 ```bash
 # build + push the multi-arch image (maintainer)
-sh build.sh
+bash build.sh
 
 # test whatever image is present locally
-sh smoketest.sh
+bash smoketest.sh
 
 # run the agent in any project directory (user)
 cd ~/some/project && pa

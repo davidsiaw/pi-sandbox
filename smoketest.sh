@@ -27,7 +27,7 @@ cleanup() {
 trap cleanup EXIT
 
 if ! docker image inspect "$IMAGE_TAG" >/dev/null 2>&1; then
-  echo "Image $IMAGE_TAG not found locally. Build it (sh build.sh) or pull it first."
+  echo "Image $IMAGE_TAG not found locally. Build it (bash build.sh) or pull it first."
   exit 1
 fi
 echo "==> Testing image $IMAGE_TAG"

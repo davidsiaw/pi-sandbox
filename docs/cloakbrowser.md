@@ -179,10 +179,10 @@ The CloakBrowser version is automatically fetched from GitHub Releases during bu
 
 ```bash
 # Newest free build for each architecture (the default)
-sh build.sh
+bash build.sh
 
 # Or pin an exact release tag -- check it has assets for BOTH arches first
-CLOAKBROWSER_VERSION=chromium-v146.0.7680.177.4 sh build.sh
+CLOAKBROWSER_VERSION=chromium-v146.0.7680.177.4 bash build.sh
 ```
 
 Tags look like `chromium-v146.0.7680.177.5`; Pro releases carry a `-pro` suffix
@@ -278,7 +278,7 @@ If sites detect missing fonts (common in Linux containers), the image already in
 If you get "CloakBrowser binary not found" errors, the image may not have been built with the installation script. Rebuild the image:
 
 ```bash
-sh build.sh
+bash build.sh
 ```
 
 ### reCAPTCHA Still Failing

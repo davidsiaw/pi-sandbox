@@ -53,7 +53,7 @@ The skill has the exact commands, the failure table and what to report.
   on nearly every build, so this placement re-fetches the current yt-dlp on
   each image build instead of reusing a stale cached layer. The binary is
   checked against the release's `SHA2-256SUMS`. Pin with
-  `YTDLP_VERSION=<tag> sh build.sh`. If it goes stale between builds, the skill
+  `YTDLP_VERSION=<tag> bash build.sh`. If it goes stale between builds, the skill
   tells the agent to fetch the current release into `/tmp` (`/usr/local/bin`
   is read-only).
 - **Debian ffmpeg, not a static build.** Same reasoning as poppler: one apt

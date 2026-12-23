@@ -1,8 +1,8 @@
 # Scripts reference
 
-The `Dockerfile`, `build.sh`, `smoketest.sh`, and the files in `scripts/` are
-kept comment-free. This page is their documentation: what each does, why, and
-the non-obvious details.
+Reference for the `Dockerfile`, `build.sh`, `smoketest.sh`, and the files in
+`scripts/`: what each does, why, and the non-obvious details. Comments in the
+files themselves explain individual lines.
 
 ## Dockerfile
 

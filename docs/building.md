@@ -6,11 +6,11 @@ both `linux/amd64` and `linux/arm64`.
 ## Local build: `build.sh`
 
 ```bash
-sh build.sh                       # build both arches and push :latest
-PUSH=0 sh build.sh                # build both arches without pushing
-TAG=dev sh build.sh               # override the tag (default: latest)
-PI_VERSION=0.80.3 sh build.sh     # pin a specific pi release
-TAGS="davidsiaw/pi-sandbox:latest davidsiaw/pi-sandbox:0.80.3" sh build.sh   # multiple tags
+bash build.sh                       # build both arches and push :latest
+PUSH=0 bash build.sh                # build both arches without pushing
+TAG=dev bash build.sh               # override the tag (default: latest)
+PI_VERSION=0.80.3 bash build.sh     # pin a specific pi release
+TAGS="davidsiaw/pi-sandbox:latest davidsiaw/pi-sandbox:0.80.3" bash build.sh   # multiple tags
 ```
 
 ### What it does
@@ -42,9 +42,9 @@ TAGS="davidsiaw/pi-sandbox:latest davidsiaw/pi-sandbox:0.80.3" sh build.sh   # m
 `docker buildx` with multiple platforms produces a manifest list that the local
 Docker daemon can't `--load`. So:
 
-- `sh build.sh` (PUSH=1) pushes to the registry; the image is **not** left in
+- `bash build.sh` (PUSH=1) pushes to the registry; the image is **not** left in
   your local daemon.
-- `PUSH=0 sh build.sh` only verifies the build; nothing is loaded either.
+- `PUSH=0 bash build.sh` only verifies the build; nothing is loaded either.
 
 To get a locally-runnable image (e.g. to smoke-test), build a **single** arch
 with `--load`:
@@ -54,7 +54,7 @@ docker buildx build --platform linux/arm64 -t davidsiaw/pi-sandbox:latest --load
 # or on amd64 hosts: --platform linux/amd64
 ```
 
-Then `sh smoketest.sh` can test it. See [testing.md](testing.md).
+Then `bash smoketest.sh` can test it. See [testing.md](testing.md).
 
 ### Build time
 

@@ -42,7 +42,7 @@ elif [ "${LOAD:-0}" = "1" ]; then
   case "$PLATFORMS" in
     *,*)
       echo "LOAD=1 cannot load a multi-arch build (PLATFORMS=$PLATFORMS)." >&2
-      echo "  Pin a single platform, e.g. PLATFORMS=linux/amd64 LOAD=1 sh build.sh" >&2
+      echo "  Pin a single platform, e.g. PLATFORMS=linux/amd64 LOAD=1 bash build.sh" >&2
       exit 1
       ;;
   esac
